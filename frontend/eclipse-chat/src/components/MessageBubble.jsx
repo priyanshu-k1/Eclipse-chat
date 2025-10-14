@@ -2,7 +2,6 @@ import React, { useState, useEffect} from 'react';
 import LazyImageLoader from './LazyImageLoader';
 import ReactDOM from 'react-dom';
 import './MessageBubble.css';
-import NotificationModal from './NotificationModal';
 
 const MessageBubble = ({ message, isFromMe, formatTime, onSaveMessage, onCopyMessage, currentUser, socket }) => {
   const [isActionLoading, setIsActionLoading] = useState(false);
@@ -14,14 +13,6 @@ const MessageBubble = ({ message, isFromMe, formatTime, onSaveMessage, onCopyMes
   const [showPermissionRequest, setShowPermissionRequest] = useState(false);
   const [pendingRequester, setPendingRequester] = useState(null);
   const [viewerImageDimensions, setViewerImageDimensions] = useState({ width: 'auto', height: 'auto' });
-
-  const [notification, setNotification] = useState({
-      isOpen: false,
-      title: '',
-      message: '',
-      type: 'info'
-  });
-
 
   const isSavedByMe = isFromMe ? localMessage.isSavedBySender : localMessage.isSavedByReceiver;
   const isSavedByOther = isFromMe ? localMessage.isSavedByReceiver : localMessage.isSavedBySender;
@@ -39,22 +30,6 @@ const MessageBubble = ({ message, isFromMe, formatTime, onSaveMessage, onCopyMes
     setLocalMessage(message);
   }, [message]);
 
-  // Show notification function
-  const showNotification = (title, message, type = 'info') => {
-    setNotification({
-      isOpen: true,
-      title,
-      message,
-      type
-    });
-  };
-  // Close notification function
-  const closeNotification = () => {
-    setNotification(prev => ({
-      ...prev,
-      isOpen: false
-    }));
-  };
   // Prevent body scroll when image viewer is open
   useEffect(() => {
     if (imageViewerOpen) {
@@ -125,12 +100,6 @@ const MessageBubble = ({ message, isFromMe, formatTime, onSaveMessage, onCopyMes
       if (currentMessageId === responseMessageId) {
         setDownloadPermissionStatus(data.status);
         setShowPermissionRequest(false);
-        
-        if (data.status === 'granted') {
-          showNotification('permission granted!','Click download again to download.', 'success');
-        } else if (data.status === 'denied') {
-          showNotification('permission denied!','Sorry, you cannot download the file', 'error');
-        }
       }
     };
     socket.on('download_permission_request', handlePermissionRequest);
@@ -292,11 +261,8 @@ const MessageBubble = ({ message, isFromMe, formatTime, onSaveMessage, onCopyMes
           window.URL.revokeObjectURL(url);
           document.body.removeChild(a);
         }
-      } else if (existingPermission?.status === 'pending') {
-        showNotification('permission is pending!','Please wait until the sender allows', 'info');
-      } else if (existingPermission?.status === 'denied') {
-        showNotification('permission is denied!','Download permission was denied by the sender.', 'warning');
-      } else {
+      }
+      else {
         const response = await fetch(`http://localhost:5001/api/messages/download/request/${localMessage.id}`, {
           method: 'POST',
           headers: {
@@ -327,7 +293,6 @@ const MessageBubble = ({ message, isFromMe, formatTime, onSaveMessage, onCopyMes
               document.body.removeChild(a);
             }
           } else if (data.type === 'permission_requested') {
-            showNotification('permission is pending!','Please wait until the sender allows', 'info');
             setDownloadPermissionStatus('pending');
           }
         }
@@ -350,17 +315,12 @@ const MessageBubble = ({ message, isFromMe, formatTime, onSaveMessage, onCopyMes
           action: action
         })
       });
-      const data = await response.json(); 
       if (response.ok) {
         setShowPermissionRequest(false);
         setPendingRequester(null);
-         showNotification('Status',`${action === 'grant' ? 'granted' : 'denied'}`, 'info');
-      } else {
-        showNotification('data message',`${data.message}`,'info');
       }
     } catch (error) {
       console.error('Permission response error:', error);
-      showNotification('Failed','Failed to respond to download request', 'error');
     }
   };
 
@@ -554,12 +514,6 @@ const MessageBubble = ({ message, isFromMe, formatTime, onSaveMessage, onCopyMes
         </div>,
         document.body
       )}
-      <NotificationModal
-        isOpen={notification.isOpen}
-        onClose={closeNotification}
-        title={notification.title}
-        message={notification.message}
-        type={notification.type}/>
     </>
   );
 };

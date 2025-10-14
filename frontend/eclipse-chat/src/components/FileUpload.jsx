@@ -19,7 +19,6 @@ const FileUpload = ({ isOpen, onClose, recipientEclipseId, onFilesSent }) => {
 
       const token = localStorage.getItem('token');
       if (!token) {
-        console.error('No authentication token found');
         setFiles(prevFiles => {
           const newFiles = [...prevFiles];
           newFiles[index] = {
@@ -51,7 +50,6 @@ const FileUpload = ({ isOpen, onClose, recipientEclipseId, onFilesSent }) => {
       xhr.addEventListener('load', () => {
         if (xhr.status === 200) {
           const response = JSON.parse(xhr.responseText);
-          console.log('Upload successful:', response);
           setFiles(prevFiles => {
             const newFiles = [...prevFiles];
             newFiles[index] = {
@@ -105,7 +103,6 @@ const FileUpload = ({ isOpen, onClose, recipientEclipseId, onFilesSent }) => {
       xhr.send(formData);
 
     } catch (error) {
-      console.error('Upload error:', error);
       setFiles(prevFiles => {
         const newFiles = [...prevFiles];
         newFiles[index] = {
@@ -246,7 +243,6 @@ const FileUpload = ({ isOpen, onClose, recipientEclipseId, onFilesSent }) => {
       const result = await response.json();
 
       if (response.ok) {
-        console.log('Files sent successfully:', result);
         if (onFilesSent) {
           onFilesSent(completedFiles);
         }
@@ -256,13 +252,11 @@ const FileUpload = ({ isOpen, onClose, recipientEclipseId, onFilesSent }) => {
           setFiles([]);
         }, 500);
       } else {
-        console.error('Failed to send files:', result);
         alert(result.message || 'Failed to send files');
         setIsSending(false);
       }
     } catch (error) {
-      console.error('Error sending files:', error);
-      alert('Failed to send files');
+      alert('Failed to send files'+`${error}`);
       setIsSending(false);
     }
   };
@@ -288,20 +282,32 @@ const FileUpload = ({ isOpen, onClose, recipientEclipseId, onFilesSent }) => {
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
             onClick={handleButtonClick}>
-            <span className="upload-icon material-symbols-outlined">upload</span>
-            <h3 className="drop-title">Drag & Drop Files Here</h3>
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              onChange={handleFileSelect}
-              style={{ display: 'none' }}
-            />
-            <p className="drop-subtitle">
-              Click to open file upload window
-            </p>
-          </div>
-          {files.length > 0 && (
+              <span className="upload-icon material-symbols-outlined">upload</span>
+              <h3 className="drop-title">Drag & Drop Files Here</h3>
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                onChange={handleFileSelect}
+                style={{ display: 'none' }}
+              />
+              <p className="drop-subtitle">
+                Click to open file upload window
+              </p>
+              {
+                files.length <= 0 ?(
+                   <div className="infoBox">
+                      <ul>
+                        <li>Each file must not exceed <strong>50 MB</strong> in size.</li>
+                        <li>All uploaded files are automatically deleted after <strong>24 hours</strong>.</li>
+                        <li>Files can only be accessed or downloaded with the <strong>sender's permission</strong>.</li>
+                      </ul>
+                    </div>
+                ):(null)
+              }
+            </div>
+          {files.length > 0 && 
+          (
             <div className="files-display">
               <h4 className="files-title">
                 Files ({files.length}) 
