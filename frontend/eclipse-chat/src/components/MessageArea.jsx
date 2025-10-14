@@ -905,14 +905,8 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
   }
 
   return (
-    <div className="message-area-container" 
-        style={
-          {backgroundImage: `url(${backgroundDoodle})`}
-          }
-      onContextMenu={(e) => {
-        e.preventDefault();
-      }}
-          >
+    <div className="message-area-container" style={{backgroundImage: `url(${backgroundDoodle})`}}
+      onContextMenu={(e) => {e.preventDefault();}}>
       <div className="chat-header">
         <div className="chat-user-info">
           <div className="chat-avatar">
@@ -956,6 +950,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
                 formatExpirationTime={formatExpirationTime}
                 onSaveMessage={handleSaveMessage}
                 currentUser={currentUser}
+                socket={socketRef.current} 
               />
             ))}
 
@@ -989,6 +984,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
           isVisible={true}
         />
       )}
+      
       <div className="message-input-container">
         <form onSubmit={handleSendMessage} className="message-form">
           <div className="input-wrapper">

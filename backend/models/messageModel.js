@@ -33,7 +33,23 @@ const messageSchema = new mongoose.Schema({
     fileSize: Number,
     fileType: String,
     fileUrl: String,
-    storagePath: String
+    storagePath: String,
+    downloadPermissions: [{
+      userId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User'
+      },
+      status: {
+        type: String,
+        enum: ['pending', 'granted', 'denied'],
+        default: 'pending'
+      },
+      requestedAt: {
+        type: Date,
+        default: Date.now
+      },
+      respondedAt: Date
+    }]
   },
   isSavedBySender: {
     type: Boolean,

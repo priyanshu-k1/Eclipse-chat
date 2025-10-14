@@ -44,7 +44,6 @@ const validateFile = (file) => {
 
 const uploadFile = async (req, res) => {
   try {
-    
     if (!req.file) {
       return res.status(400).json({
         type: 'validation_error',
@@ -200,7 +199,6 @@ const uploadMultipleFiles = async (req, res) => {
 const sendFiles = async (req, res) => {
   try {
     const { recipientEclipseId, files } = req.body;
-
     if (!recipientEclipseId) {
       return res.status(400).json({
         type: 'validation_error',

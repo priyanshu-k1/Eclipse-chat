@@ -1,7 +1,7 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/userModel');
 
-exports.authenticate = async (req, res, next) => {
+const authenticate = async (req, res, next) => {
   try {
     const token = req.header('Authorization')?.replace('Bearer ', '');
     
@@ -28,3 +28,7 @@ exports.authenticate = async (req, res, next) => {
     res.status(401).json({ message: 'Please authenticate.' });
   }
 };
+
+
+
+module.exports={authenticate}

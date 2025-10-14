@@ -20,16 +20,15 @@ const initializeSocket = (server) => {
 
   // Socket.IO connection handling
   io.on('connection', (socket) => {
-    console.log(`User connected: ${socket.id}`);
-    
-    // Handle user authentication/registration for presence tracking
     socket.on('user_authenticated', (userData) => {
       const { eclipseId, username } = userData;
       
       // Store user info on socket
       socket.eclipseId = eclipseId;
       socket.username = username;
-      
+      socket.join(`user_${eclipseId}`);
+      console.log(`✅ User ${eclipseId} joined personal room: user_${eclipseId}`);
+
       // Track the user as online
       onlineUsers.set(eclipseId, {
         socketId: socket.id,
@@ -40,7 +39,6 @@ const initializeSocket = (server) => {
       
       // Map socket to user
       userSockets.set(socket.id, eclipseId);
-      console.log(`User authenticated: ${username} (${eclipseId})`);
       socket.broadcast.emit('user_status_update', {
         eclipseId,
         username,
@@ -60,7 +58,7 @@ const initializeSocket = (server) => {
     // Handle user joining a room
     socket.on('join_room', (roomId) => {
       socket.join(roomId);
-      console.log(`User ${socket.id} joined room: ${roomId}`);
+      console.log(`User ${socket.eclipseId} joined room: ${roomId}`);
     });
 
     // Handle private message
@@ -77,18 +75,15 @@ const initializeSocket = (server) => {
         timestamp: new Date()
       });
     });
+    
     // Handle message seen event
     socket.on("message_seen", async (data) => {
       try {
         const { messageId, roomId, receiverId } = data;
-        console.log('Message seen event received:', { messageId, roomId, receiverId });
-        
-        // Dynamically import model to avoid circular dependency
         const Message = require("../models/messageModel");
         const message = await Message.findById(messageId);
         
         if (!message) {
-          console.log('Message not found:', messageId);
           return;
         }
         
@@ -96,32 +91,23 @@ const initializeSocket = (server) => {
         if (!message.isSeen) {
           message.isSeen = true;
           message.seenAt = new Date();
-          message.expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes from now
+          message.expiresAt = new Date(Date.now() + 5 * 60 * 1000);
           await message.save();
-          
-          console.log('Message marked as seen:', {
-            messageId,
-            seenAt: message.seenAt,
-            expiresAt: message.expiresAt
-          });
-          
+    
           // Notify both sender & receiver that message is seen
           io.to(roomId).emit("message_seen_update", {
             messageId,
             receiverId,
             seenAt: message.seenAt,
-            expiresAt: message.expiresAt, // Send expiresAt to frontend
+            expiresAt: message.expiresAt,
             expiresIn: "5 minutes",
           });
-          
-          console.log(`Message ${messageId} seen by ${receiverId}, will expire at ${message.expiresAt}`);
-        } else {
-          console.log('Message already marked as seen:', messageId);
         }
       } catch (error) {
         console.error("Error updating seen status:", error);
       }
     });
+    
     // Handle manual status changes (online, away, busy, etc.)
     socket.on('change_status', (newStatus) => {
       const eclipseId = socket.eclipseId;
@@ -137,15 +123,15 @@ const initializeSocket = (server) => {
           status: newStatus,
           timestamp: new Date()
         });
-        
-        console.log(`User ${userData.username} changed status to: ${newStatus}`);
       }
     });
+    
     socket.on('ping', () => {
       const eclipseId = socket.eclipseId;
       updateUserActivity(eclipseId);
       socket.emit('pong'); // Respond to client
     });
+    
     socket.on('typing_start', (data) => {
       const { recipientEclipseId } = data;
       const roomId = generateRoomId(socket.eclipseId, recipientEclipseId);
@@ -168,6 +154,7 @@ const initializeSocket = (server) => {
         isTyping: false
       });
     });
+    
     socket.on('user_activity', () => {
       updateUserActivity(socket.eclipseId);
     });
@@ -180,7 +167,6 @@ const initializeSocket = (server) => {
         const userData = onlineUsers.get(eclipseId);
         
         if (userData) {
-          console.log(`User disconnected: ${userData.username} (${eclipseId})`);
           onlineUsers.delete(eclipseId);
           userSockets.delete(socket.id);
           socket.broadcast.emit('user_status_update', {
@@ -190,8 +176,6 @@ const initializeSocket = (server) => {
             timestamp: new Date()
           });
         }
-      } else {
-        console.log(`User disconnected: ${socket.id} (unauthenticated)`);
       }
     });
   });
@@ -215,6 +199,7 @@ const initializeSocket = (server) => {
       onlineUsers.set(eclipseId, userData);
     }
   }
+  
   setInterval(() => {
     const now = new Date();
     const idleThreshold = 5 * 60 * 1000;
@@ -239,8 +224,6 @@ const initializeSocket = (server) => {
           status: newStatus,
           timestamp: new Date()
         });
-        
-        console.log(`User ${userData.username} automatically changed to: ${newStatus}`);
       }
     });
   }, 60000);
