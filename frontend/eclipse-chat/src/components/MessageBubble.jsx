@@ -220,23 +220,22 @@ const MessageBubble = ({ message, isFromMe, formatTime, onSaveMessage, onCopyMes
     e.stopPropagation();
     try {
       if (isFromMe) {
-        const response = await fetch(`http://localhost:5001/api/messages/download/${localMessage.id}`, {
-          method: 'GET',
-          headers: {
-            'Authorization': `Bearer ${localStorage.getItem('token')}`
-          }
-        });
-        if (response.ok) {
-          const blob = await response.blob();
-          const url = window.URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = localMessage.fileMetadata.fileName;
-          document.body.appendChild(a);
-          a.click();
-          window.URL.revokeObjectURL(url);
-          document.body.removeChild(a);
+        const fileUrl = localMessage.fileMetadata.fileUrl;
+        const fileName = localMessage.fileMetadata.fileName;
+        const response = await fetch(fileUrl);
+        if (!response.ok) {
+          throw new Error('Failed to fetch file');
         }
+        
+        const blob = await response.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        window.URL.revokeObjectURL(url);
+        document.body.removeChild(a);
         return;
       }
       const existingPermission = localMessage.fileMetadata?.downloadPermissions?.find(
@@ -244,23 +243,22 @@ const MessageBubble = ({ message, isFromMe, formatTime, onSaveMessage, onCopyMes
       );
 
       if (existingPermission?.status === 'granted') {
-        const response = await fetch(`http://localhost:5001/api/messages/download/${localMessage.id}`, {
-          method: 'GET',
-          headers: {
-            'Authorization': `Bearer ${localStorage.getItem('token')}`
-          }
-        });
-        if (response.ok) {
-          const blob = await response.blob();
-          const url = window.URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = localMessage.fileMetadata.fileName;
-          document.body.appendChild(a);
-          a.click();
-          window.URL.revokeObjectURL(url);
-          document.body.removeChild(a);
+        const fileUrl = localMessage.fileMetadata.fileUrl;
+        const fileName = localMessage.fileMetadata.fileName;
+        const response = await fetch(fileUrl);
+        if (!response.ok) {
+          throw new Error('Failed to fetch file');
         }
+        const blob = await response.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        window.URL.revokeObjectURL(url);
+        document.body.removeChild(a);
+        
       }
       else {
         const response = await fetch(`http://localhost:5001/api/messages/download/request/${localMessage.id}`, {
@@ -271,31 +269,31 @@ const MessageBubble = ({ message, isFromMe, formatTime, onSaveMessage, onCopyMes
           }
         });
         
-        const data = await response.json();  
+        const data = await response.json();
         if (response.ok) {
           if (data.type === 'auto_granted' || data.type === 'already_granted') {
-            const downloadResponse = await fetch(`http://localhost:5001/api/messages/download/${localMessage.id}`, {
-              method: 'GET',
-              headers: {
-                'Authorization': `Bearer ${localStorage.getItem('token')}`
-              }
-            });
+            const fileUrl = data.fileMetadata?.fileUrl || localMessage.fileMetadata.fileUrl;
+            const fileName = localMessage.fileMetadata.fileName;
             
-            if (downloadResponse.ok) {
-              const blob = await downloadResponse.blob();
-              const url = window.URL.createObjectURL(blob);
-              const a = document.createElement('a');
-              a.href = url;
-              a.download = localMessage.fileMetadata.fileName;
-              document.body.appendChild(a);
-              a.click();
-              window.URL.revokeObjectURL(url);
-              document.body.removeChild(a);
+            const fileResponse = await fetch(fileUrl);
+            if (!fileResponse.ok) {
+              throw new Error('Failed to fetch file');
             }
-          } else if (data.type === 'permission_requested') {
+            
+            const blob = await fileResponse.blob();
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = fileName;
+            document.body.appendChild(a);
+            a.click();
+            window.URL.revokeObjectURL(url);
+            document.body.removeChild(a);
+          } 
+          else if (data.type === 'permission_requested') {
             setDownloadPermissionStatus('pending');
           }
-        }
+        } 
       }
     } catch (error) {
       console.error('Download error:', error);
@@ -400,9 +398,6 @@ const MessageBubble = ({ message, isFromMe, formatTime, onSaveMessage, onCopyMes
             <span className="message-time">
               {formatTime(localMessage.timestamp)}
             </span>
-
-            
-            
             {localMessage.isSeen && localMessage.expiresAt && !isSavedByBoth && countdown && (
               <div className="message-expires countdown-active">
                 <i className="ph ph-clock"></i>
@@ -410,38 +405,43 @@ const MessageBubble = ({ message, isFromMe, formatTime, onSaveMessage, onCopyMes
               </div>
             )}
             
-            
             {!isMediaFile && (
               <div className="save-status">
                 {renderSaveStatus()}
               </div>
             )}
+            {
+            isMediaFile ? (
+              <>
+                {!isFromMe?
+                    (
+                      <button 
+                          className={`action-button download-button messageFooterDownloadButton`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDownload(e);
+                          }}
+                          title="Download file">
+                            
+                          {
+                            downloadPermissionStatus === 'pending' ? (
+                              <span className="material-symbols-outlined">alarm</span>
+                            ) : downloadPermissionStatus === 'denied' ? (
+                              <span className="material-symbols-outlined">dangerous</span>
+                            ) : (
+                              <span className="material-symbols-outlined">offline_pin_off</span>
+                            )
+                          }
+                      </button>
+                    ):(null)
+                }
+              </>
+            ):(null)
+            }
           </div>
           
           <div className="message-actions">
-            {isMediaFile ? (
-              <>
-                {
-                  !isFromMe?(
-                    <button 
-                        className="action-button download-button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDownload(e);
-                        }}
-                        title="Download file"
-                      >{
-                        downloadPermissionStatus === 'pending'?(
-                          <span className="material-symbols-outlined">alarm</span>
-                        ):(<span className="material-symbols-outlined">download</span>)
-                      }
-                      </button>
-                  ):(
-                    null
-                  )
-                }
-              </>
-            ) : (
+            {isMediaFile ? (null) : (
               <>
                 <button 
                   className={`action-button save-button ${isSavedByMe ? 'saved' : ''}`}

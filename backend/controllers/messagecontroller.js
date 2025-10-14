@@ -91,11 +91,6 @@ const sendMessage = async (req, res) => {
         const io = req.app.get('io');
         if (io) {
             const roomId = generateRoomId(req.user.eclipseId, recipientEclipseId);
-            console.log(`Sender eclipseId: ${req.user.eclipseId}`);
-            console.log(`Recipient eclipseId: ${recipientEclipseId}`);
-            console.log(`Generated room ID: ${roomId}`);
-            console.log(`Personal room: user_${recipientEclipseId}`);
-
             const messageData = {
                 id: savedMessage._id,
                 content: decryptMessage(encryptedData, iv, authTag), 
@@ -111,7 +106,6 @@ const sendMessage = async (req, res) => {
             
             io.to(roomId).emit('receive_message', messageData);
             io.to(`user_${recipientEclipseId}`).emit('receive_message', messageData);
-            console.log(`Message emitted to both rooms: ${roomId} and user_${recipientEclipseId}`);
         }
         
         res.status(201).json({ 
@@ -122,7 +116,6 @@ const sendMessage = async (req, res) => {
         });
 
     } catch (error) {
-        console.error('Error sending message:', error);
         res.status(500).json({ 
             message: 'Failed to send message',
             type: 'error',
@@ -185,7 +178,6 @@ const acceptOrbit = async (req, res) => {
         });
         
     } catch (error) {
-        console.error('Error accepting orbit:', error);
         res.status(500).json({ 
             message: 'Failed to accept orbit request',
             type: 'error',
@@ -235,7 +227,6 @@ const denyOrbit = async (req, res) => {
         });
         
     } catch (error) {
-        console.error('Error denying orbit:', error);
         res.status(500).json({ 
             message: 'Failed to deny orbit request',
             type: 'error',
@@ -293,7 +284,6 @@ const getConversation = async (req, res) => {
         });
 
     } catch (error) {
-        console.error('Error getting conversation:', error);
         res.status(500).json({ 
             message: 'Failed to get conversation',
             type: 'error',
@@ -384,7 +374,6 @@ const getAllConversations = async (req, res) => {
         });
 
     } catch (error) {
-        console.error('Error getting conversations:', error);
         res.status(500).json({ 
             message: 'Failed to get conversations',
             type: 'error',
@@ -448,7 +437,6 @@ const saveMessage = async (req, res) => {
         });
 
     } catch (error) {
-        console.error('Error saving message:', error);
         res.status(500).json({ 
             message: 'Failed to save message',
             type: 'error',
@@ -495,7 +483,6 @@ const getSavedMessages = async (req, res) => {
         });
 
     } catch (error) {
-        console.error('Error getting saved messages:', error);
         res.status(500).json({ 
             message: 'Failed to get saved messages',
             type: 'error',
@@ -559,7 +546,6 @@ const unsaveMessage = async (req, res) => {
         });
 
     } catch (error) {
-        console.error('Error unsaving message:', error);
         res.status(500).json({ 
             message: 'Failed to unsave message',
             type: 'error',
@@ -592,19 +578,10 @@ const requestDownloadPermission = async (req, res) => {
                 type: 'invalid_message_type'
             });
         }
-
-        console.log('🔔 Emitting download request to room:', `user_${message.sender.eclipseId}`);
-        console.log('📤 Request data:', {
-            messageId: message._id,
-            requester: req.user.eclipseId,
-            sender: message.sender.eclipseId
-        });
-
         const isSender = message.sender._id.toString() === req.user.id;
         const isReceiver = message.receiver._id.toString() === req.user.id;
 
         if (!isSender && !isReceiver) {
-            console.log("!isSender && !isReceiver")
             return res.status(403).json({ 
                 message: 'Not authorized to request download',
                 type: 'authorization_error'
@@ -617,8 +594,6 @@ const requestDownloadPermission = async (req, res) => {
                 fileMetadata: message.fileMetadata
             });
         }
-
-        // Check if permission already exists
         const existingPermission = message.fileMetadata.downloadPermissions.find(
             p => p.userId.toString() === req.user.id
         );
@@ -642,8 +617,6 @@ const requestDownloadPermission = async (req, res) => {
                 });
             }
         }
-
-        // Add new permission request
         if (!message.fileMetadata.downloadPermissions) {
             message.fileMetadata.downloadPermissions = [];
         }
@@ -658,13 +631,9 @@ const requestDownloadPermission = async (req, res) => {
         const io = req.app.get('io');
         if (io) {
         const senderRoom = `user_${message.sender.eclipseId}`;
-        const receiverRoom = `user_${message.receiver.eclipseId}`;
-        
-        console.log('📡 Emitting to sender room:', senderRoom);
-        console.log('📡 Emitting to receiver room:', receiverRoom);
-        
+        const receiverRoom = `user_${message.receiver.eclipseId}`;     
         const permissionData = {
-            messageId: message._id.toString(), // Convert ObjectId to string
+            messageId: message._id.toString(),
             requester: {
             _id: req.user._id,
             eclipseId: req.user.eclipseId,
@@ -676,16 +645,9 @@ const requestDownloadPermission = async (req, res) => {
             fileType: message.fileMetadata.fileType,
             requestedAt: new Date()
         };
-        
-        // Emit to both sender's room (for their other devices) 
-        // and to the conversation room
         io.to(senderRoom).emit('download_permission_request', permissionData);
-        
-        // Also emit to the conversation room to ensure both parties see it
         const roomId = generateRoomId(message.sender.eclipseId, message.receiver.eclipseId);
         io.to(roomId).emit('download_permission_request', permissionData);
-        
-        console.log('✅ Permission request emitted to both rooms');
         }
 
         res.json({
@@ -694,7 +656,6 @@ const requestDownloadPermission = async (req, res) => {
         });
 
     } catch (error) {
-        console.error('Error requesting download permission:', error);
         res.status(500).json({ 
             message: 'Failed to request download permission',
             type: 'error',
@@ -787,7 +748,6 @@ const respondToDownloadRequest = async (req, res) => {
         });
 
     } catch (error) {
-        console.error('Error responding to download request:', error);
         res.status(500).json({ 
             message: 'Failed to respond to download request',
             type: 'error',
@@ -797,95 +757,61 @@ const respondToDownloadRequest = async (req, res) => {
 };
 
 const downloadFile = async (req, res) => {
-  console.log("🟦 [downloadFile] Request received.");
-
   try {
     const { messageId } = req.params;
-    console.log("📦 [downloadFile] Message ID:", messageId);
-    console.log("👤 [downloadFile] Request User:", req.user?.id);
-
-    // 1️⃣ Find message
     const message = await Message.findById(messageId);
     if (!message) {
-      console.warn("⚠️ [downloadFile] Message not found for ID:", messageId);
       return res.status(404).json({
         message: "Message not found",
         type: "message_not_found",
       });
     }
-    console.log("✅ [downloadFile] Message found:", message._id.toString());
-
-    // 2️⃣ Check if it’s a file-type message
     if (message.messageType !== "file") {
-      console.warn("⚠️ [downloadFile] Message is not of type 'file'. Type:", message.messageType);
       return res.status(400).json({
         message: "This message does not contain a file",
         type: "invalid_message_type",
       });
     }
-
-    // 3️⃣ Verify user permissions
     const isSender = message.sender.toString() === req.user.id;
     const isReceiver = message.receiver.toString() === req.user.id;
-    console.log("🔍 [downloadFile] isSender:", isSender, "| isReceiver:", isReceiver);
-
     if (!isSender && !isReceiver) {
-      console.warn("🚫 [downloadFile] Unauthorized access attempt by user:", req.user.id);
       return res.status(403).json({
         message: "Not authorized to download this file",
         type: "authorization_error",
       });
     }
-
-    // 4️⃣ If user is receiver, check granted permissions
     if (!isSender) {
-      console.log("🟨 [downloadFile] Checking download permissions for receiver:", req.user.id);
       const permission = message.fileMetadata.downloadPermissions?.find(
         (p) => p.userId.toString() === req.user.id
       );
 
       if (!permission) {
-        console.warn("🚫 [downloadFile] No download permission entry found for user:", req.user.id);
         return res.status(403).json({
           message: "Download permission not granted",
           type: "permission_required",
         });
       }
-
-      console.log("✅ [downloadFile] Download permission found:", permission);
       if (permission.status !== "granted") {
-        console.warn("🚫 [downloadFile] Permission status is not granted:", permission.status);
         return res.status(403).json({
           message: "Download permission not granted",
           type: "permission_required",
         });
       }
     }
-
-    // 5️⃣ Retrieve file details
     const filePath = message.fileMetadata.storagePath;
     const fileName = message.fileMetadata.fileName;
-    console.log("📁 [downloadFile] File path:", filePath);
-    console.log("📄 [downloadFile] File name:", fileName);
-
-    // 6️⃣ Attempt download
-    console.log("⬇️ [downloadFile] Initiating file download...");
     res.download(filePath, fileName, (err) => {
       if (err) {
-        console.error("🔥 [downloadFile] Error during download:", err);
         if (!res.headersSent) {
           return res.status(500).json({
             message: "Failed to download file",
             type: "download_error",
           });
         }
-      } else {
-        console.log("✅ [downloadFile] File download completed successfully for:", fileName);
       }
     });
 
   } catch (error) {
-    console.error("💥 [downloadFile] Exception caught:", error);
     res.status(500).json({
       message: "Failed to download file",
       type: "error",
