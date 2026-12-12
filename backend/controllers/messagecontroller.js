@@ -2,279 +2,179 @@ const Message = require('../models/messageModel');
 const Orbit = require('../models/orbitModel');
 const findUserByEclipseId = require('../utils/findUserByEclipseId');
 const { encryptMessage, decryptMessage } = require('../micro-service/encryptionService');
+const { supabase, BUCKET, isOwnPath, signFileMetadata } = require('../config/supabase');
 
+const USER_FIELDS = 'eclipseId username displayName avatar';
+
+const fail = (res, status, type, message, error) =>
+    res.status(status).json({
+        message,
+        type,
+        ...(error && process.env.NODE_ENV === 'development' ? { error: error.message } : {})
+    });
+
+function generateRoomId(eclipseId1, eclipseId2) {
+    return [eclipseId1, eclipseId2].sort().join('_');
+}
+
+async function checkOrbit(user, recipient, count = 1) {
+    const isFriend = (user.friends || []).includes(recipient._id) ||
+        (recipient.friends || []).includes(user.id);
+    if (isFriend) return null;
+
+    const orbit = await Orbit.findOne({ senderId: user.id, receiverId: recipient._id }) ||
+        new Orbit({ senderId: user.id, receiverId: recipient._id, status: 'pending', messageCount: 0 });
+
+    if (orbit.status === 'denied' && orbit.deniedAt) {
+        const twoWeeksAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000);
+        if (orbit.deniedAt > twoWeeksAgo) {
+            return { type: 'orbit_denied', message: 'Cannot send messages. Orbit request was denied recently.' };
+        }
+        orbit.status = 'pending';
+        orbit.messageCount = 0;
+        orbit.deniedAt = null;
+    }
+
+    if (orbit.status === 'pending') {
+        if (orbit.messageCount + count > 5) {
+            return { type: 'message_limit_reached', message: 'Message limit reached. Please wait for the recipient to accept your orbit request.' };
+        }
+        orbit.messageCount += count;
+        await orbit.save();
+    }
+    return null;
+}
 
 const sendMessage = async (req, res) => {
     try {
         const { recipientEclipseId, content } = req.body;
         if (!recipientEclipseId || !content) {
-            return res.status(400).json({ 
-                message: 'Recipient Eclipse ID and content are required',
-                type: 'validation_error'
-            });
+            return fail(res, 400, 'validation_error', 'Recipient Eclipse ID and content are required');
         }
-        
+
         const recipient = await findUserByEclipseId(recipientEclipseId);
-        if (!recipient) {
-            return res.status(404).json({ 
-                message: 'Recipient not found',
-                type: 'user_not_found'
-            });
-        }
-        
-        const userFriends = req.user.friends || [];
-        const recipientFriends = recipient.friends || [];
-        
-        const isFriend = userFriends.includes(recipient._id) || recipientFriends.includes(req.user.id);
-        
-        if (!isFriend) {
-            let orbit = await Orbit.findOne({
-                senderId: req.user.id,
-                receiverId: recipient._id
-            });
-            if (!orbit) {
-                orbit = new Orbit({
-                    senderId: req.user.id,
-                    receiverId: recipient._id,
-                    status: 'pending',
-                    messageCount: 0
-                });
-            }
-            
-            if (orbit.status === 'denied' && orbit.deniedAt) {
-                const twoWeeksAgo = new Date();
-                twoWeeksAgo.setDate(twoWeeksAgo.getDate() - 14);
-                
-                if (orbit.deniedAt > twoWeeksAgo) {
-                    return res.status(403).json({ 
-                        message: 'Cannot send messages. Orbit request was denied recently.',
-                        type: 'orbit_denied'
-                    });
-                } else {
-                    orbit.status = 'pending';
-                    orbit.messageCount = 0;
-                    orbit.deniedAt = null;
-                }
-            }
-            if (orbit.status === 'pending' && orbit.messageCount >= 5) {
-                return res.status(403).json({ 
-                    message: 'Message limit reached. Please wait for the recipient to accept your orbit request.',
-                    type: 'message_limit_reached'
-                });
-            }
-            if (orbit.status === 'pending') {
-                orbit.messageCount += 1;
-                await orbit.save();
-            }
-        }
-        
+        if (!recipient) return fail(res, 404, 'user_not_found', 'Recipient not found');
+
+        const denial = await checkOrbit(req.user, recipient);
+        if (denial) return res.status(403).json(denial);
+
         const { iv, encryptedData, authTag } = encryptMessage(content);
-        const message = new Message({
+        const message = await new Message({
             sender: req.user.id,
             receiver: recipient._id,
             content: encryptedData,
             iv,
             authTag,
-            expiresAt: null,
-            isSavedBySender: false,
-            isSavedByReceiver: false,
-            isSeen: false,
-            seenAt: null
-        });
-
-        const savedMessage = await message.save();
-        await savedMessage.populate([
-            { path: 'sender', select: 'eclipseId username displayName avatar' },
-            { path: 'receiver', select: 'eclipseId username displayName avatar' }
+            expiresAt: null
+        }).save();
+        await message.populate([
+            { path: 'sender', select: USER_FIELDS },
+            { path: 'receiver', select: USER_FIELDS }
         ]);
-        
+
         const io = req.app.get('io');
         if (io) {
-            const roomId = generateRoomId(req.user.eclipseId, recipientEclipseId);
-            const messageData = {
-                id: savedMessage._id,
-                content: decryptMessage(encryptedData, iv, authTag), 
-                sender: savedMessage.sender,
-                receiver: savedMessage.receiver,
-                timestamp: savedMessage.createdAt,
-                expiresAt: savedMessage.expiresAt,
-                isSavedBySender: savedMessage.isSavedBySender,
-                isSavedByReceiver: savedMessage.isSavedByReceiver,
-                isSeen: savedMessage.isSeen || false,
-                seenAt: savedMessage.seenAt || null
-            };
-            
-            io.to(roomId).emit('receive_message', messageData);
-            io.to(`user_${recipientEclipseId}`).emit('receive_message', messageData);
+            io.to(generateRoomId(req.user.eclipseId, recipientEclipseId))
+                .to(`user_${recipientEclipseId}`)
+                .emit('receive_message', {
+                    id: message._id,
+                    content,
+                    sender: message.sender,
+                    receiver: message.receiver,
+                    timestamp: message.createdAt,
+                    expiresAt: message.expiresAt,
+                    isSavedBySender: message.isSavedBySender,
+                    isSavedByReceiver: message.isSavedByReceiver,
+                    isSeen: message.isSeen,
+                    seenAt: message.seenAt || null
+                });
         }
-        
-        res.status(201).json({ 
+
+        res.status(201).json({
             message: 'Message sent securely',
-            messageId: savedMessage._id,
-            expiresAt: savedMessage.expiresAt,
+            messageId: message._id,
+            expiresAt: message.expiresAt,
             type: 'success'
         });
-
     } catch (error) {
-        res.status(500).json({ 
-            message: 'Failed to send message',
-            type: 'error',
-            error: process.env.NODE_ENV === 'development' ? error.message : {}
-        });
+        console.error('Error sending message:', error);
+        fail(res, 500, 'error', 'Failed to send message', error);
     }
 };
 
-const acceptOrbit = async (req, res) => {
+const respondToOrbit = (status) => async (req, res) => {
     try {
         const { senderEclipseId } = req.body;
-        
-        if (!senderEclipseId) {
-            return res.status(400).json({ 
-                message: 'Sender Eclipse ID is required',
-                type: 'validation_error'
-            });
-        }
-        
+        if (!senderEclipseId) return fail(res, 400, 'validation_error', 'Sender Eclipse ID is required');
+
         const sender = await findUserByEclipseId(senderEclipseId);
-        if (!sender) {
-            return res.status(404).json({ 
-                message: 'Sender not found',
-                type: 'user_not_found'
-            });
-        }
-        const orbit = await Orbit.findOne({
-            senderId: sender._id,
-            receiverId: req.user.id,
-            status: 'pending'
-        });
-        
-        if (!orbit) {
-            return res.status(404).json({ 
-                message: 'No pending orbit request found',
-                type: 'orbit_not_found'
-            });
-        }
-        orbit.status = 'accepted';
+        if (!sender) return fail(res, 404, 'user_not_found', 'Sender not found');
+
+        const orbit = await Orbit.findOne({ senderId: sender._id, receiverId: req.user.id, status: 'pending' });
+        if (!orbit) return fail(res, 404, 'orbit_not_found', 'No pending orbit request found');
+
+        orbit.status = status;
+        if (status === 'denied') orbit.deniedAt = new Date();
         await orbit.save();
 
-        // Ensure friends arrays exist
-        if (!req.user.friends) req.user.friends = [];
-        if (!sender.friends) sender.friends = [];
+        if (status === 'accepted') {
+            if (!req.user.friends) req.user.friends = [];
+            if (!sender.friends) sender.friends = [];
 
-        if (!req.user.friends.includes(sender._id)) {
-            req.user.friends.push(sender._id);
-            await req.user.save();
+            if (!req.user.friends.includes(sender._id)) {
+                req.user.friends.push(sender._id);
+                await req.user.save();
+            }
+            if (!sender.friends.includes(req.user.id)) {
+                sender.friends.push(req.user.id);
+                await sender.save();
+            }
         }
-        
-        if (!sender.friends.includes(req.user.id)) {
-            sender.friends.push(req.user.id);
-            await sender.save();
-        }
-        
-        res.json({ 
-            message: 'Orbit request accepted',
-            type: 'success',
-            orbit: orbit
-        });
-        
+
+        res.json({ message: `Orbit request ${status}`, type: 'success', orbit });
     } catch (error) {
-        res.status(500).json({ 
-            message: 'Failed to accept orbit request',
-            type: 'error',
-            error: process.env.NODE_ENV === 'development' ? error.message : {}
-        });
+        fail(res, 500, 'error', 'Failed to respond to orbit request', error);
     }
 };
 
-const denyOrbit = async (req, res) => {
-    try {
-        const { senderEclipseId } = req.body;
-        
-        if (!senderEclipseId) {
-            return res.status(400).json({ 
-                message: 'Sender Eclipse ID is required',
-                type: 'validation_error'
-            });
-        }
-        
-        const sender = await findUserByEclipseId(senderEclipseId);
-        if (!sender) {
-            return res.status(404).json({ 
-                message: 'Sender not found',
-                type: 'user_not_found'
-            });
-        }
-        const orbit = await Orbit.findOne({
-            senderId: sender._id,
-            receiverId: req.user.id,
-            status: 'pending'
-        });
-        
-        if (!orbit) {
-            return res.status(404).json({ 
-                message: 'No pending orbit request found',
-                type: 'orbit_not_found'
-            });
-        }
-        orbit.status = 'denied';
-        orbit.deniedAt = new Date();
-        await orbit.save();
-        
-        res.json({ 
-            message: 'Orbit request denied',
-            type: 'success',
-            orbit: orbit
-        });
-        
-    } catch (error) {
-        res.status(500).json({ 
-            message: 'Failed to deny orbit request',
-            type: 'error',
-            error: process.env.NODE_ENV === 'development' ? error.message : {}
-        });
-    }
-};
+const acceptOrbit = respondToOrbit('accepted');
+const denyOrbit = respondToOrbit('denied');
 
 const getConversation = async (req, res) => {
     try {
-        const { eclipseId } = req.params;
         const { page = 1, limit = 50 } = req.query;
-        const otherUser = await findUserByEclipseId(eclipseId);
-        if (!otherUser) {
-            return res.status(404).json({ 
-                message: 'User not found',
-                type: 'user_not_found'
-            });
-        }
+        const otherUser = await findUserByEclipseId(req.params.eclipseId);
+        if (!otherUser) return fail(res, 404, 'user_not_found', 'User not found');
+
         const messages = await Message.find({
             $or: [
                 { sender: req.user.id, receiver: otherUser._id },
                 { sender: otherUser._id, receiver: req.user.id }
             ]
         })
-        .populate('sender', 'eclipseId username displayName avatar')
-        .populate('receiver', 'eclipseId username displayName avatar')
-        .sort({ createdAt: -1 })
-        .limit(limit * 1)
-        .skip((page - 1) * limit);
-        
-        const decryptedMessages = messages.map(message => ({
+            .populate('sender', USER_FIELDS)
+            .populate('receiver', USER_FIELDS)
+            .sort({ createdAt: -1 })
+            .limit(limit * 1)
+            .skip((page - 1) * limit);
+
+        const result = await Promise.all(messages.map(async (message) => ({
             id: message._id,
             content: decryptMessage(message.content, message.iv, message.authTag),
             sender: message.sender,
             receiver: message.receiver,
             timestamp: message.createdAt,
             messageType: message.messageType || 'text',
-            fileMetadata: message.fileMetadata || null,
+            fileMetadata: await signFileMetadata(message.fileMetadata, message.sender?.eclipseId),
             expiresAt: message.expiresAt,
             isSavedBySender: message.isSavedBySender,
             isSavedByReceiver: message.isSavedByReceiver,
-            isSeen: message.isSeen || false,      
-            seenAt: message.seenAt || null   
-        }));
+            isSeen: message.isSeen || false,
+            seenAt: message.seenAt || null
+        })));
 
         res.json({
-            messages: decryptedMessages.reverse(),
+            messages: result.reverse(),
             pagination: {
                 page: parseInt(page),
                 limit: parseInt(limit),
@@ -282,198 +182,131 @@ const getConversation = async (req, res) => {
             },
             type: 'success'
         });
-
     } catch (error) {
-        res.status(500).json({ 
-            message: 'Failed to get conversation',
-            type: 'error',
-            error: process.env.NODE_ENV === 'development' ? error.message : {}
-        });
+        fail(res, 500, 'error', 'Failed to get conversation', error);
     }
 };
 
 const getAllConversations = async (req, res) => {
     try {
         const conversations = await Message.aggregate([
-            {
-                $match: {
-                    $or: [
-                        { sender: req.user._id },
-                        { receiver: req.user._id }
-                    ]
-                }
-            },
-            {
-                $sort: { createdAt: -1 }
-            },
+            { $match: { $or: [{ sender: req.user._id }, { receiver: req.user._id }] } },
+            { $sort: { createdAt: -1 } },
             {
                 $group: {
-                    _id: {
-                        $cond: {
-                            if: { $eq: ['$sender', req.user._id] },
-                            then: '$receiver',
-                            else: '$sender'
-                        }
-                    },
+                    _id: { $cond: { if: { $eq: ['$sender', req.user._id] }, then: '$receiver', else: '$sender' } },
                     lastMessage: { $first: '$$ROOT' }
                 }
             },
-            {
-                $lookup: {
-                    from: 'users',
-                    localField: '_id',
-                    foreignField: '_id',
-                    as: 'user'
-                }
-            },
-            {
-                $unwind: '$user'
-            },
-            {
-                $project: {
-                    user: {
-                        _id: '$user._id',
-                        eclipseId: '$user.eclipseId',
-                        username: '$user.username',
-                        displayName: '$user.displayName',
-                        avatar: '$user.avatar'
-                    },
-                    lastMessage: {
-                        _id: '$lastMessage._id',
-                        content: '$lastMessage.content',
-                        iv: '$lastMessage.iv',
-                        authTag: '$lastMessage.authTag',
-                        sender: '$lastMessage.sender',
-                        createdAt: '$lastMessage.createdAt',
-                        expiresAt: '$lastMessage.expiresAt',
-                        messageType: '$lastMessage.messageType',
-                        fileMetadata: '$lastMessage.fileMetadata'
-                    }
-                }
-            },
-            {
-                $sort: { 'lastMessage.createdAt': -1 }
-            }
+            { $lookup: { from: 'users', localField: '_id', foreignField: '_id', as: 'user' } },
+            { $unwind: '$user' },
+            { $sort: { 'lastMessage.createdAt': -1 } }
         ]);
-        const decryptedConversations = conversations.map(conv => ({
-            user: conv.user,
-            lastMessage: {
-                id: conv.lastMessage._id,
-                content: decryptMessage(conv.lastMessage.content, conv.lastMessage.iv, conv.lastMessage.authTag),
-                isFromMe: conv.lastMessage.sender.toString() === req.user.id,
-                timestamp: conv.lastMessage.createdAt,
-                expiresAt: conv.lastMessage.expiresAt,
-                messageType: conv.lastMessage.messageType || 'text',
-                fileMetadata: conv.lastMessage.fileMetadata || null
-            }
+
+        const result = await Promise.all(conversations.map(async ({ user, lastMessage }) => {
+            const isFromMe = lastMessage.sender.toString() === req.user.id;
+            return {
+                user: {
+                    _id: user._id,
+                    eclipseId: user.eclipseId,
+                    username: user.username,
+                    displayName: user.displayName,
+                    avatar: user.avatar
+                },
+                lastMessage: {
+                    id: lastMessage._id,
+                    content: decryptMessage(lastMessage.content, lastMessage.iv, lastMessage.authTag),
+                    isFromMe,
+                    timestamp: lastMessage.createdAt,
+                    expiresAt: lastMessage.expiresAt,
+                    messageType: lastMessage.messageType || 'text',
+                    fileMetadata: await signFileMetadata(
+                        lastMessage.fileMetadata,
+                        isFromMe ? req.user.eclipseId : user.eclipseId
+                    )
+                }
+            };
         }));
 
-        res.json({ 
-            conversations: decryptedConversations,
-            type: 'success'
-        });
-
+        res.json({ conversations: result, type: 'success' });
     } catch (error) {
-        res.status(500).json({ 
-            message: 'Failed to get conversations',
-            type: 'error',
-            error: process.env.NODE_ENV === 'development' ? error.message : {}
-        });
+        fail(res, 500, 'error', 'Failed to get conversations', error);
     }
 };
 
-const saveMessage = async (req, res) => {
+const setSaved = (saved) => async (req, res) => {
+    const verb = saved ? 'save' : 'unsave';
     try {
-        const { messageId } = req.params;
-        
-        const message = await Message.findById(messageId);
-        if (!message) {
-            return res.status(404).json({ 
-                message: 'Message not found',
-                type: 'message_not_found'
-            });
-        }
+        const message = await Message.findById(req.params.messageId);
+        if (!message) return fail(res, 404, 'message_not_found', 'Message not found');
 
         const isSender = message.sender.toString() === req.user.id;
         const isReceiver = message.receiver.toString() === req.user.id;
-
         if (!isSender && !isReceiver) {
-            return res.status(403).json({ 
-                message: 'Not authorized to save this message',
-                type: 'authorization_error'
-            });
+            return fail(res, 403, 'authorization_error', `Not authorized to ${verb} this message`);
         }
-        if (isSender) {
-            message.isSavedBySender = true;
-        } else {
-            message.isSavedByReceiver = true;
-        }
-        if (message.isSavedBySender && message.isSavedByReceiver) {
+
+        message[isSender ? 'isSavedBySender' : 'isSavedByReceiver'] = saved;
+
+        if (saved && message.isSavedBySender && message.isSavedByReceiver) {
             message.expiresAt = null;
         }
-
-        await message.save();
-        const io = req.app.get('io');
-        if (io) {
-            const roomId = generateRoomId(req.user.eclipseId, 
-                isSender ? message.receiver.eclipseId : message.sender.eclipseId);
-            
-            const updateData = {
-                messageId: message._id,
-                isSavedBySender: message.isSavedBySender,
-                isSavedByReceiver: message.isSavedByReceiver,
-                expiresAt: message.expiresAt
-            };
-            
-            io.to(roomId).emit('message_saved', updateData);
+        if (!saved && !message.isSavedBySender && !message.isSavedByReceiver && !message.expiresAt) {
+            message.expiresAt = new Date(Date.now() + 5 * 60 * 1000);
         }
+        await message.save();
 
-        res.json({ 
-            message: 'Message saved successfully',
-            type: 'success',
+        const state = {
             isSavedBySender: message.isSavedBySender,
             isSavedByReceiver: message.isSavedByReceiver,
             expiresAt: message.expiresAt
-        });
+        };
 
+        const io = req.app.get('io');
+        if (io) {
+            await message.populate([
+                { path: 'sender', select: 'eclipseId' },
+                { path: 'receiver', select: 'eclipseId' }
+            ]);
+            io.to(generateRoomId(message.sender.eclipseId, message.receiver.eclipseId))
+                .emit(`message_${verb}d`, { messageId: message._id, ...state });
+        }
+
+        res.json({ message: `Message ${verb}d successfully`, type: 'success', ...state });
     } catch (error) {
-        res.status(500).json({ 
-            message: 'Failed to save message',
-            type: 'error',
-            error: process.env.NODE_ENV === 'development' ? error.message : {}
-        });
+        fail(res, 500, 'error', `Failed to ${verb} message`, error);
     }
 };
+
+const saveMessage = setSaved(true);
+const unsaveMessage = setSaved(false);
 
 const getSavedMessages = async (req, res) => {
     try {
         const { page = 1, limit = 20 } = req.query;
-        
         const messages = await Message.find({
             $or: [
                 { sender: req.user.id, isSavedBySender: true },
                 { receiver: req.user.id, isSavedByReceiver: true }
             ]
         })
-        .populate('sender', 'eclipseId username displayName avatar')
-        .populate('receiver', 'eclipseId username displayName avatar')
-        .sort({ createdAt: -1 })
-        .limit(limit * 1)
-        .skip((page - 1) * limit);
-
-        const decryptedMessages = messages.map(message => ({
-            id: message._id,
-            content: decryptMessage(message.content, message.iv, message.authTag),
-            sender: message.sender,
-            receiver: message.receiver,
-            timestamp: message.createdAt,
-            savedAt: message.updatedAt,
-            isSavedBySender: message.isSavedBySender,
-            isSavedByReceiver: message.isSavedByReceiver
-        }));
+            .populate('sender', USER_FIELDS)
+            .populate('receiver', USER_FIELDS)
+            .sort({ createdAt: -1 })
+            .limit(limit * 1)
+            .skip((page - 1) * limit);
 
         res.json({
-            savedMessages: decryptedMessages,
+            savedMessages: messages.map((message) => ({
+                id: message._id,
+                content: decryptMessage(message.content, message.iv, message.authTag),
+                sender: message.sender,
+                receiver: message.receiver,
+                timestamp: message.createdAt,
+                savedAt: message.updatedAt,
+                isSavedBySender: message.isSavedBySender,
+                isSavedByReceiver: message.isSavedByReceiver
+            })),
             type: 'success',
             pagination: {
                 page: parseInt(page),
@@ -481,263 +314,123 @@ const getSavedMessages = async (req, res) => {
                 hasMore: messages.length === parseInt(limit)
             }
         });
-
     } catch (error) {
-        res.status(500).json({ 
-            message: 'Failed to get saved messages',
-            type: 'error',
-            error: process.env.NODE_ENV === 'development' ? error.message : {}
-        });
+        fail(res, 500, 'error', 'Failed to get saved messages', error);
     }
 };
-
-const unsaveMessage = async (req, res) => {
-    try {
-        const { messageId } = req.params;
-        
-        const message = await Message.findById(messageId);
-        if (!message) {
-            return res.status(404).json({ 
-                message: 'Message not found',
-                type: 'message_not_found'
-            });
-        }
-
-        const isSender = message.sender.toString() === req.user.id;
-        const isReceiver = message.receiver.toString() === req.user.id;
-
-        if (!isSender && !isReceiver) {
-            return res.status(403).json({ 
-                message: 'Not authorized to unsave this message',
-                type: 'authorization_error'
-            });
-        }
-        if (isSender) {
-            message.isSavedBySender = false;
-        } else {
-            message.isSavedByReceiver = false;
-        }
-        if (!message.isSavedBySender && !message.isSavedByReceiver && !message.expiresAt) {
-            message.expiresAt = new Date(Date.now() + 5 * 60 * 1000); 
-        }
-
-        await message.save();
-        const io = req.app.get('io');
-        if (io) {
-            const roomId = generateRoomId(req.user.eclipseId, 
-                isSender ? message.receiver.eclipseId : message.sender.eclipseId);
-            
-            const updateData = {
-                messageId: message._id,
-                isSavedBySender: message.isSavedBySender,
-                isSavedByReceiver: message.isSavedByReceiver,
-                expiresAt: message.expiresAt
-            };
-            
-            io.to(roomId).emit('message_unsaved', updateData);
-        }
-
-        res.json({ 
-            message: 'Message unsaved successfully',
-            type: 'success',
-            isSavedBySender: message.isSavedBySender,
-            isSavedByReceiver: message.isSavedByReceiver,
-            expiresAt: message.expiresAt
-        });
-
-    } catch (error) {
-        res.status(500).json({ 
-            message: 'Failed to unsave message',
-            type: 'error',
-            error: process.env.NODE_ENV === 'development' ? error.message : {}
-        });
-    }
-};
-
-function generateRoomId(eclipseId1, eclipseId2) {
-    return [eclipseId1, eclipseId2].sort().join('_');
-}
 
 const requestDownloadPermission = async (req, res) => {
     try {
-        const { messageId } = req.params;    
-        const message = await Message.findById(messageId)
-            .populate('sender', 'eclipseId username displayName avatar')
-            .populate('receiver', 'eclipseId username displayName avatar');
-            
-        if (!message) {
-            return res.status(404).json({ 
-                message: 'Message not found',
-                type: 'message_not_found'
-            });
+        const message = await Message.findById(req.params.messageId)
+            .populate('sender', USER_FIELDS)
+            .populate('receiver', USER_FIELDS);
+
+        if (!message) return fail(res, 404, 'message_not_found', 'Message not found');
+        if (message.messageType !== 'file') {
+            return fail(res, 400, 'invalid_message_type', 'This message does not contain a file');
         }
 
-        if (message.messageType !== 'file') {
-            return res.status(400).json({ 
-                message: 'This message does not contain a file',
-                type: 'invalid_message_type'
-            });
-        }
         const isSender = message.sender._id.toString() === req.user.id;
         const isReceiver = message.receiver._id.toString() === req.user.id;
-
         if (!isSender && !isReceiver) {
-            return res.status(403).json({ 
-                message: 'Not authorized to request download',
-                type: 'authorization_error'
-            });
+            return fail(res, 403, 'authorization_error', 'Not authorized to request download');
         }
-        if (isSender) {
-            return res.json({
-                message: 'Download permitted',
-                type: 'auto_granted',
-                fileMetadata: message.fileMetadata
-            });
-        }
-        const existingPermission = message.fileMetadata.downloadPermissions.find(
-            p => p.userId.toString() === req.user.id
-        );
 
-        if (existingPermission) {
-            if (existingPermission.status === 'granted') {
-                return res.json({
-                    message: 'Download permission already granted',
-                    type: 'already_granted',
-                    fileMetadata: message.fileMetadata
-                });
-            } else if (existingPermission.status === 'pending') {
-                return res.status(400).json({
-                    message: 'Download permission request already pending',
-                    type: 'already_pending'
-                });
-            } else if (existingPermission.status === 'denied') {
-                return res.status(403).json({
-                    message: 'Download permission was denied',
-                    type: 'permission_denied'
-                });
-            }
+        const granted = async (type, text) => res.json({
+            message: text,
+            type,
+            fileMetadata: await signFileMetadata(message.fileMetadata, message.sender.eclipseId, { download: true })
+        });
+
+        if (isSender) return await granted('auto_granted', 'Download permitted');
+
+        const existing = message.fileMetadata.downloadPermissions.find(
+            (p) => p.userId.toString() === req.user.id
+        );
+        if (existing?.status === 'granted') {
+            return await granted('already_granted', 'Download permission already granted');
         }
-        if (!message.fileMetadata.downloadPermissions) {
-            message.fileMetadata.downloadPermissions = [];
+        if (existing?.status === 'pending') {
+            return fail(res, 400, 'already_pending', 'Download permission request already pending');
         }
-        
+        if (existing?.status === 'denied') {
+            return fail(res, 403, 'permission_denied', 'Download permission was denied');
+        }
+
         message.fileMetadata.downloadPermissions.push({
             userId: req.user._id,
             status: 'pending',
             requestedAt: new Date()
         });
-
         await message.save();
+
         const io = req.app.get('io');
         if (io) {
-        const senderRoom = `user_${message.sender.eclipseId}`;
-        const receiverRoom = `user_${message.receiver.eclipseId}`;     
-        const permissionData = {
-            messageId: message._id.toString(),
-            requester: {
-            _id: req.user._id,
-            eclipseId: req.user.eclipseId,
-            username: req.user.username,
-            displayName: req.user.displayName,
-            avatar: req.user.avatar
-            },
-            fileName: message.fileMetadata.fileName,
-            fileType: message.fileMetadata.fileType,
-            requestedAt: new Date()
-        };
-        io.to(senderRoom).emit('download_permission_request', permissionData);
-        const roomId = generateRoomId(message.sender.eclipseId, message.receiver.eclipseId);
-        io.to(roomId).emit('download_permission_request', permissionData);
+            io.to(`user_${message.sender.eclipseId}`)
+                .to(generateRoomId(message.sender.eclipseId, message.receiver.eclipseId))
+                .emit('download_permission_request', {
+                    messageId: message._id.toString(),
+                    requester: {
+                        _id: req.user._id,
+                        eclipseId: req.user.eclipseId,
+                        username: req.user.username,
+                        displayName: req.user.displayName,
+                        avatar: req.user.avatar
+                    },
+                    fileName: message.fileMetadata.fileName,
+                    fileType: message.fileMetadata.fileType,
+                    requestedAt: new Date()
+                });
         }
 
-        res.json({
-            message: 'Download permission requested',
-            type: 'permission_requested'
-        });
-
+        res.json({ message: 'Download permission requested', type: 'permission_requested' });
     } catch (error) {
-        res.status(500).json({ 
-            message: 'Failed to request download permission',
-            type: 'error',
-        });
+        fail(res, 500, 'error', 'Failed to request download permission', error);
     }
 };
 
 const respondToDownloadRequest = async (req, res) => {
     try {
-        const { messageId } = req.params;
         const { requesterEclipseId, action } = req.body;
-        
         if (!requesterEclipseId || !action) {
-            return res.status(400).json({ 
-                message: 'Requester Eclipse ID and action are required',
-                type: 'validation_error'
-            });
+            return fail(res, 400, 'validation_error', 'Requester Eclipse ID and action are required');
         }
-
         if (action !== 'grant' && action !== 'deny') {
-            return res.status(400).json({ 
-                message: 'Action must be either "grant" or "deny"',
-                type: 'validation_error'
-            });
+            return fail(res, 400, 'validation_error', 'Action must be either "grant" or "deny"');
         }
 
-        const message = await Message.findById(messageId)
-            .populate('sender', 'eclipseId username displayName avatar')
-            .populate('receiver', 'eclipseId username displayName avatar');
-            
-        if (!message) {
-            return res.status(404).json({ 
-                message: 'Message not found',
-                type: 'message_not_found'
-            });
-        }
+        const message = await Message.findById(req.params.messageId)
+            .populate('sender', USER_FIELDS)
+            .populate('receiver', USER_FIELDS);
+        if (!message) return fail(res, 404, 'message_not_found', 'Message not found');
         if (message.sender._id.toString() !== req.user.id) {
-            return res.status(403).json({ 
-                message: 'Only the file sender can grant or deny download permission',
-                type: 'authorization_error'
-            });
+            return fail(res, 403, 'authorization_error', 'Only the file sender can grant or deny download permission');
         }
 
         const requester = await findUserByEclipseId(requesterEclipseId);
-        if (!requester) {
-            return res.status(404).json({ 
-                message: 'Requester not found',
-                type: 'user_not_found'
-            });
-        }
+        if (!requester) return fail(res, 404, 'user_not_found', 'Requester not found');
 
         const permission = message.fileMetadata.downloadPermissions.find(
-            p => p.userId.toString() === requester._id.toString()
+            (p) => p.userId.toString() === requester._id.toString()
         );
-
-        if (!permission) {
-            return res.status(404).json({ 
-                message: 'No download permission request found',
-                type: 'request_not_found'
-            });
-        }
-
+        if (!permission) return fail(res, 404, 'request_not_found', 'No download permission request found');
         if (permission.status !== 'pending') {
-            return res.status(400).json({ 
-                message: 'This request has already been responded to',
-                type: 'already_responded'
-            });
+            return fail(res, 400, 'already_responded', 'This request has already been responded to');
         }
 
         permission.status = action === 'grant' ? 'granted' : 'denied';
         permission.respondedAt = new Date();
-
         await message.save();
 
-        // Emit socket event to requester
         const io = req.app.get('io');
         if (io) {
-            io.to(`user_${requesterEclipseId}`).emit('download_permission_response', {
+            io.to(`user_${requester.eclipseId}`).emit('download_permission_response', {
                 messageId: message._id,
                 status: permission.status,
                 fileName: message.fileMetadata.fileName,
-                fileMetadata: permission.status === 'granted' ? message.fileMetadata : null
+                fileMetadata: permission.status === 'granted'
+                    ? await signFileMetadata(message.fileMetadata, message.sender.eclipseId, { download: true })
+                    : null
             });
         }
 
@@ -746,81 +439,47 @@ const respondToDownloadRequest = async (req, res) => {
             type: 'success',
             status: permission.status
         });
-
     } catch (error) {
-        res.status(500).json({ 
-            message: 'Failed to respond to download request',
-            type: 'error',
-            error: process.env.NODE_ENV === 'development' ? error.message : {}
-        });
+        fail(res, 500, 'error', 'Failed to respond to download request', error);
     }
 };
 
 const downloadFile = async (req, res) => {
-  try {
-    const { messageId } = req.params;
-    const message = await Message.findById(messageId);
-    if (!message) {
-      return res.status(404).json({
-        message: "Message not found",
-        type: "message_not_found",
-      });
-    }
-    if (message.messageType !== "file") {
-      return res.status(400).json({
-        message: "This message does not contain a file",
-        type: "invalid_message_type",
-      });
-    }
-    const isSender = message.sender.toString() === req.user.id;
-    const isReceiver = message.receiver.toString() === req.user.id;
-    if (!isSender && !isReceiver) {
-      return res.status(403).json({
-        message: "Not authorized to download this file",
-        type: "authorization_error",
-      });
-    }
-    if (!isSender) {
-      const permission = message.fileMetadata.downloadPermissions?.find(
-        (p) => p.userId.toString() === req.user.id
-      );
-
-      if (!permission) {
-        return res.status(403).json({
-          message: "Download permission not granted",
-          type: "permission_required",
-        });
-      }
-      if (permission.status !== "granted") {
-        return res.status(403).json({
-          message: "Download permission not granted",
-          type: "permission_required",
-        });
-      }
-    }
-    const filePath = message.fileMetadata.storagePath;
-    const fileName = message.fileMetadata.fileName;
-    res.download(filePath, fileName, (err) => {
-      if (err) {
-        if (!res.headersSent) {
-          return res.status(500).json({
-            message: "Failed to download file",
-            type: "download_error",
-          });
+    try {
+        const message = await Message.findById(req.params.messageId).populate('sender', 'eclipseId');
+        if (!message) return fail(res, 404, 'message_not_found', 'Message not found');
+        if (message.messageType !== 'file') {
+            return fail(res, 400, 'invalid_message_type', 'This message does not contain a file');
         }
-      }
-    });
 
-  } catch (error) {
-    res.status(500).json({
-      message: "Failed to download file",
-      type: "error",
-      error: process.env.NODE_ENV === "development" ? error.message : {},
-    });
-  }
+        const isSender = message.sender?._id.toString() === req.user.id;
+        const isReceiver = message.receiver.toString() === req.user.id;
+        if (!isSender && !isReceiver) {
+            return fail(res, 403, 'authorization_error', 'Not authorized to download this file');
+        }
+        if (!isSender) {
+            const permission = message.fileMetadata.downloadPermissions?.find(
+                (p) => p.userId.toString() === req.user.id
+            );
+            if (permission?.status !== 'granted') {
+                return fail(res, 403, 'permission_required', 'Download permission not granted');
+            }
+        }
+
+        const { storagePath, fileName } = message.fileMetadata;
+        if (!isOwnPath(storagePath, message.sender?.eclipseId)) {
+            return fail(res, 404, 'file_not_found', 'File not found');
+        }
+
+        const { data, error } = await supabase.storage.from(BUCKET).download(storagePath);
+        if (error) return fail(res, 500, 'download_error', 'Failed to download file', error);
+
+        res.attachment(fileName);
+        res.send(Buffer.from(await data.arrayBuffer()));
+    } catch (error) {
+        fail(res, 500, 'error', 'Failed to download file', error);
+    }
 };
-
-
 
 module.exports = {
     sendMessage,
@@ -832,7 +491,8 @@ module.exports = {
     getSavedMessages,
     unsaveMessage,
     generateRoomId,
+    checkOrbit,
     requestDownloadPermission,
     respondToDownloadRequest,
     downloadFile
-}
+};
