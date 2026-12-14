@@ -13,7 +13,7 @@ const DevicesPanel = ({ isOpen }) => {
   const [notice, setNotice] = useState("");
   const [busyId, setBusyId] = useState(null);
   const [confirmId, setConfirmId] = useState(null);
-  const [recovery, setRecovery] = useState(null); // { code, saved, busy, error, copied }
+  const [recovery, setRecovery] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -25,8 +25,6 @@ const DevicesPanel = ({ isOpen }) => {
       setLoading(false);
     }
   }, []);
-
-  // Load when opened, then keep polling so a new device shows up without a refresh.
   useEffect(() => {
     if (!isOpen) return undefined;
     let stopped = false;
