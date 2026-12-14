@@ -5,6 +5,7 @@ const { body, validationResult } = require('express-validator');
 const displayNameGenerator = require('../micro-service/DisplayNameGenerator');
 const AvatarGenerator= require('../micro-service/AvatarGenerator').default;
 const UAParser = require('ua-parser-js');
+const { planSessionPurge, revokeDevices } = require('../utils/e2eeSessions');
 
 // Utility functions
 const generateToken = (user) => {
@@ -159,7 +160,8 @@ const signup = async (req, res) => {
         email: newUser.email,
         displayName: newUser.displayName,
         eclipseId: newUser.eclipseId,
-        avatar: newUser.avatar
+        avatar: newUser.avatar,
+        e2eeEnrolled: false
       }
     });
 
@@ -211,7 +213,8 @@ const signin = async (req, res) => {
         email: user.email,
         displayName: user.displayName,
         eclipseId: user.eclipseId,
-        avatar: user.avatar
+        avatar: user.avatar,
+        e2eeEnrolled: Boolean(user.rootKey)
       }
     });
 
@@ -239,8 +242,14 @@ const logout = async (req, res) => {
 };
 const logoutAll = async (req, res) => {
   try {
-    req.user.tokens = [];
+    // Ends every session. Other devices that lose all their sessions are revoked;
+    // this device stays linked so logging back in keeps its keys.
+    const plan = await planSessionPurge(req.user, req);
+    if (plan.error) return res.status(plan.error.status).json(plan.error.body);
+
+    req.user.tokens = plan.keepTokens.filter((t) => t.token !== req.token);
     await req.user.save();
+    await revokeDevices(req.user, plan.revokeIds);
     
     res.json({ message: 'Logged out from all devices successfully' });
   } catch (error) {
@@ -259,4 +268,4 @@ module.exports = {
   signin,
   logout,
   logoutAll
-}
+}

@@ -1,7 +1,25 @@
 const { Server } = require('socket.io');
+const jwt = require('jsonwebtoken');
+const User = require('../models/userModel');
+const Message = require('../models/messageModel');
+const findUserByEclipseId = require('../utils/findUserByEclipseId');
+
 let ioInstance = null;
-const getSocketIO = () => {
-    return ioInstance;
+const getSocketIO = () => ioInstance;
+
+function generateRoomId(eclipseId1, eclipseId2) {
+  return [eclipseId1, eclipseId2].sort().join('_');
+}
+
+const canJoin = async (roomId, eclipseId) => {
+  if (typeof roomId !== 'string') return false;
+
+  let other = null;
+  if (roomId.startsWith(`${eclipseId}_`)) other = roomId.slice(eclipseId.length + 1);
+  else if (roomId.endsWith(`_${eclipseId}`)) other = roomId.slice(0, -(eclipseId.length + 1));
+
+  if (!other || generateRoomId(eclipseId, other) !== roomId) return false;
+  return Boolean(await findUserByEclipseId(other));
 };
 
 const initializeSocket = (server) => {
@@ -16,237 +34,172 @@ const initializeSocket = (server) => {
   });
   ioInstance = io;
   const onlineUsers = new Map();
-  const userSockets = new Map();
 
-  // Socket.IO connection handling
+  const listOnlineUsers = () =>
+    Array.from(onlineUsers.entries()).map(([eclipseId, data]) => ({
+      eclipseId,
+      username: data.username,
+      status: data.status,
+      lastSeen: data.lastSeen
+    }));
+
+  const statusPayload = (eclipseId, username, status) => ({
+    eclipseId,
+    username,
+    status,
+    timestamp: new Date()
+  });
+
+  function updateUserActivity(eclipseId) {
+    const userData = onlineUsers.get(eclipseId);
+    if (!userData) return;
+
+    userData.lastSeen = new Date();
+    if (userData.status === 'away' || userData.status === 'idle') {
+      userData.status = 'online';
+      io.emit('user_status_update', statusPayload(eclipseId, userData.username, 'online'));
+    }
+  }
+
+  io.use(async (socket, next) => {
+    try {
+      const token = socket.handshake.auth?.token;
+      const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      const user = await User.findOne({ _id: decoded.id, 'tokens.token': token })
+        .select('eclipseId username tokens.$');
+
+      if (!user) return next(new Error('Authentication failed'));
+
+      socket.userId = user._id.toString();
+      socket.eclipseId = user.eclipseId;
+      socket.username = user.username;
+      // Device this session is bound to (set by POST /api/e2ee/devices or /devices/bind).
+      // Connect the socket AFTER binding, or reconnect once it is bound.
+      socket.deviceId = user.tokens?.[0]?.deviceId || null;
+      next();
+    } catch (error) {
+      next(new Error('Authentication failed'));
+    }
+  });
+
   io.on('connection', (socket) => {
-    socket.on('user_authenticated', (userData) => {
-      const { eclipseId, username } = userData;
-      
-      // Store user info on socket
-      socket.eclipseId = eclipseId;
-      socket.username = username;
-      socket.join(`user_${eclipseId}`);
-      console.log(`✅ User ${eclipseId} joined personal room: user_${eclipseId}`);
+    const { eclipseId, username } = socket;
+    socket.join(`user_${eclipseId}`);
+    // Per-device room: E2EE envelopes are delivered here, one ciphertext per device.
+    if (socket.deviceId) socket.join(`device_${socket.deviceId}`);
 
-      // Track the user as online
+    socket.on('user_authenticated', () => {
       onlineUsers.set(eclipseId, {
         socketId: socket.id,
         username,
         status: 'online',
         lastSeen: new Date()
       });
-      
-      // Map socket to user
-      userSockets.set(socket.id, eclipseId);
-      socket.broadcast.emit('user_status_update', {
-        eclipseId,
-        username,
-        status: 'online',
-        timestamp: new Date()
-      });
-      const onlineUsersList = Array.from(onlineUsers.entries()).map(([id, data]) => ({
-        eclipseId: id,
-        username: data.username,
-        status: data.status,
-        lastSeen: data.lastSeen
-      }));
-      
-      socket.emit('online_users_list', onlineUsersList);
+      socket.broadcast.emit('user_status_update', statusPayload(eclipseId, username, 'online'));
+      socket.emit('online_users_list', listOnlineUsers());
     });
 
-    // Handle user joining a room
-    socket.on('join_room', (roomId) => {
-      socket.join(roomId);
-      console.log(`User ${socket.eclipseId} joined room: ${roomId}`);
+    socket.on('join_room', async (roomId) => {
+      try {
+        if (await canJoin(roomId, eclipseId)) socket.join(roomId);
+      } catch (error) {
+        console.error('Error joining room:', error);
+      }
     });
 
-    // Handle private message
     socket.on('private_message', (data) => {
-      const { roomId, message, senderId, recipientId } = data;
-      
-      // Update sender's last activity
-      updateUserActivity(senderId);
-      
+      const { roomId, message, recipientId } = data || {};
+      if (!socket.rooms.has(roomId)) return;
+
+      updateUserActivity(eclipseId);
       socket.to(roomId).emit('receive_message', {
         message,
-        senderId,
+        senderId: eclipseId,
         recipientId,
         timestamp: new Date()
       });
     });
-    
-    // Handle message seen event
-    socket.on("message_seen", async (data) => {
+
+    socket.on('message_seen', async (data) => {
       try {
-        const { messageId, roomId, receiverId } = data;
-        const Message = require("../models/messageModel");
-        const message = await Message.findById(messageId);
-        
-        if (!message) {
-          return;
-        }
-        
-        // Only mark as seen once
-        if (!message.isSeen) {
-          message.isSeen = true;
-          message.seenAt = new Date();
+        const message = await Message.findById(data?.messageId).populate('sender', 'eclipseId');
+        if (!message || message.isSeen || message.receiver.toString() !== socket.userId) return;
+
+        message.isSeen = true;
+        message.seenAt = new Date();
+        if (!(message.isSavedBySender && message.isSavedByReceiver)) {
           message.expiresAt = new Date(Date.now() + 5 * 60 * 1000);
-          await message.save();
-    
-          // Notify both sender & receiver that message is seen
-          io.to(roomId).emit("message_seen_update", {
-            messageId,
-            receiverId,
-            seenAt: message.seenAt,
-            expiresAt: message.expiresAt,
-            expiresIn: "5 minutes",
-          });
         }
-      } catch (error) {
-        console.error("Error updating seen status:", error);
-      }
-    });
-    
-    // Handle manual status changes (online, away, busy, etc.)
-    socket.on('change_status', (newStatus) => {
-      const eclipseId = socket.eclipseId;
-      
-      if (eclipseId && onlineUsers.has(eclipseId)) {
-        const userData = onlineUsers.get(eclipseId);
-        userData.status = newStatus;
-        userData.lastSeen = new Date();
-        onlineUsers.set(eclipseId, userData);
-        socket.broadcast.emit('user_status_update', {
-          eclipseId,
-          username: userData.username,
-          status: newStatus,
-          timestamp: new Date()
+        await message.save();
+
+        io.to(generateRoomId(message.sender.eclipseId, eclipseId)).emit('message_seen_update', {
+          messageId: message._id,
+          receiverId: data.receiverId,
+          seenAt: message.seenAt,
+          expiresAt: message.expiresAt,
+          expiresIn: message.expiresAt ? '5 minutes' : null
         });
+      } catch (error) {
+        console.error('Error updating seen status:', error);
       }
     });
-    
+
+    socket.on('change_status', (newStatus) => {
+      const userData = onlineUsers.get(eclipseId);
+      if (!userData) return;
+
+      userData.status = newStatus;
+      userData.lastSeen = new Date();
+      socket.broadcast.emit('user_status_update', statusPayload(eclipseId, username, newStatus));
+    });
+
     socket.on('ping', () => {
-      const eclipseId = socket.eclipseId;
       updateUserActivity(eclipseId);
-      socket.emit('pong'); // Respond to client
-    });
-    
-    socket.on('typing_start', (data) => {
-      const { recipientEclipseId } = data;
-      const roomId = generateRoomId(socket.eclipseId, recipientEclipseId);
-      
-      socket.to(roomId).emit('user_typing', {
-        eclipseId: socket.eclipseId,
-        username: socket.username,
-        isTyping: true
-      });
-      updateUserActivity(socket.eclipseId);
+      socket.emit('pong');
     });
 
-    socket.on('typing_stop', (data) => {
-      const { recipientEclipseId } = data;
-      const roomId = generateRoomId(socket.eclipseId, recipientEclipseId);
-      
-      socket.to(roomId).emit('user_typing', {
-        eclipseId: socket.eclipseId,
-        username: socket.username,
-        isTyping: false
-      });
-    });
-    
-    socket.on('user_activity', () => {
-      updateUserActivity(socket.eclipseId);
-    });
+    const typing = (isTyping) => (data) => {
+      const roomId = generateRoomId(eclipseId, data?.recipientEclipseId);
+      if (!socket.rooms.has(roomId)) return;
 
-    // Handle disconnection
+      socket.to(roomId).emit('user_typing', { eclipseId, username, isTyping });
+      if (isTyping) updateUserActivity(eclipseId);
+    };
+
+    socket.on('typing_start', typing(true));
+    socket.on('typing_stop', typing(false));
+    socket.on('user_activity', () => updateUserActivity(eclipseId));
+
     socket.on('disconnect', () => {
-      const eclipseId = userSockets.get(socket.id);
-      
-      if (eclipseId) {
-        const userData = onlineUsers.get(eclipseId);
-        
-        if (userData) {
-          onlineUsers.delete(eclipseId);
-          userSockets.delete(socket.id);
-          socket.broadcast.emit('user_status_update', {
-            eclipseId,
-            username: userData.username,
-            status: 'offline',
-            timestamp: new Date()
-          });
-        }
-      }
+      if (onlineUsers.get(eclipseId)?.socketId !== socket.id) return;
+
+      onlineUsers.delete(eclipseId);
+      socket.broadcast.emit('user_status_update', statusPayload(eclipseId, username, 'offline'));
     });
   });
 
-  // Helper function to update user's last activity
-  function updateUserActivity(eclipseId) {
-    if (eclipseId && onlineUsers.has(eclipseId)) {
-      const userData = onlineUsers.get(eclipseId);
-      userData.lastSeen = new Date();
-      if (userData.status === 'away' || userData.status === 'idle') {
-        userData.status = 'online';
-        // Broadcast status change
-        io.emit('user_status_update', {
-          eclipseId,
-          username: userData.username,
-          status: 'online',
-          timestamp: new Date()
-        });
-      }
-      
-      onlineUsers.set(eclipseId, userData);
-    }
-  }
-  
   setInterval(() => {
     const now = new Date();
-    const idleThreshold = 5 * 60 * 1000;
-    const awayThreshold = 15 * 60 * 1000;
-    
+
     onlineUsers.forEach((userData, eclipseId) => {
-      const timeSinceActivity = now - userData.lastSeen;
-      let newStatus = userData.status;
-      
-      if (timeSinceActivity > awayThreshold && userData.status !== 'away') {
-        newStatus = 'away';
-      } else if (timeSinceActivity > idleThreshold && userData.status === 'online') {
-        newStatus = 'idle';
-      }
-      
-      if (newStatus !== userData.status) {
-        userData.status = newStatus;
-        onlineUsers.set(eclipseId, userData);
-        io.emit('user_status_update', {
-          eclipseId,
-          username: userData.username,
-          status: newStatus,
-          timestamp: new Date()
-        });
+      const inactive = now - userData.lastSeen;
+      let status = userData.status;
+
+      if (inactive > 15 * 60 * 1000) status = 'away';
+      else if (inactive > 5 * 60 * 1000 && status === 'online') status = 'idle';
+
+      if (status !== userData.status) {
+        userData.status = status;
+        io.emit('user_status_update', statusPayload(eclipseId, userData.username, status));
       }
     });
   }, 60000);
 
-  //get online users
-  io.getOnlineUsers = () => {
-    return Array.from(onlineUsers.entries()).map(([id, data]) => ({
-      eclipseId: id,
-      username: data.username,
-      status: data.status,
-      lastSeen: data.lastSeen
-    }));
-  };
+  io.getOnlineUsers = listOnlineUsers;
   return io;
 };
 
-
-// Helper function to generate consistent room IDs using eclipseIds
-function generateRoomId(eclipseId1, eclipseId2) {
-  return [eclipseId1, eclipseId2].sort().join('_');
-}
-
-module.exports = { 
+module.exports = {
   initializeSocket,
-  getSocketIO 
+  getSocketIO
 };

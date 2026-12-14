@@ -1,0 +1,448 @@
+{
+  "name": "Eclipse-chat",
+  "path": "c:\\Users\\priya\\Documents\\GitHub\\Eclipse-chat",
+  "type": "directory",
+  "children": [
+    {
+      "name": "backend",
+      "type": "folder",
+      "children": [
+        {
+          "name": "config",
+          "type": "folder",
+          "children": [
+            {
+              "name": "db.js",
+              "type": "file"
+            },
+            {
+              "name": "supabase.js",
+              "type": "file"
+            }
+          ]
+        },
+        {
+          "name": "controllers",
+          "type": "folder",
+          "children": [
+            {
+              "name": "authController.js",
+              "type": "file"
+            },
+            {
+              "name": "e2eeController.js",
+              "type": "file"
+            },
+            {
+              "name": "fileUploadController.js",
+              "type": "file"
+            },
+            {
+              "name": "messagecontroller.js",
+              "type": "file"
+            },
+            {
+              "name": "orbitController.js",
+              "type": "file"
+            },
+            {
+              "name": "readStatusController.js",
+              "type": "file"
+            },
+            {
+              "name": "userController.js",
+              "type": "file"
+            }
+          ]
+        },
+        {
+          "name": "jobs",
+          "type": "folder",
+          "children": [
+            {
+              "name": "cleanupJob.js",
+              "type": "file"
+            }
+          ]
+        },
+        {
+          "name": "micro-service",
+          "type": "folder",
+          "children": [
+            {
+              "name": "AvatarGenerator.js",
+              "type": "file"
+            },
+            {
+              "name": "DisplayNameGenerator.js",
+              "type": "file"
+            },
+            {
+              "name": "EncryptionService.js",
+              "type": "file"
+            }
+          ]
+        },
+        {
+          "name": "middleware",
+          "type": "folder",
+          "children": [
+            {
+              "name": "authMiddleware.js",
+              "type": "file"
+            }
+          ]
+        },
+        {
+          "name": "models",
+          "type": "folder",
+          "children": [
+            {
+              "name": "deviceModel.js",
+              "type": "file"
+            },
+            {
+              "name": "keyBackupModel.js",
+              "type": "file"
+            },
+            {
+              "name": "mediaFile.js",
+              "type": "file"
+            },
+            {
+              "name": "messageModel.js",
+              "type": "file"
+            },
+            {
+              "name": "oneTimeKeyModel.js",
+              "type": "file"
+            },
+            {
+              "name": "orbitModel.js",
+              "type": "file"
+            },
+            {
+              "name": "readStatusModel.js",
+              "type": "file"
+            },
+            {
+              "name": "userModel.js",
+              "type": "file"
+            }
+          ]
+        },
+        {
+          "name": "routes",
+          "type": "folder",
+          "children": [
+            {
+              "name": "authRoutes.js",
+              "type": "file"
+            },
+            {
+              "name": "e2eeRoutes.js",
+              "type": "file"
+            },
+            {
+              "name": "fileRoutes.js",
+              "type": "file"
+            },
+            {
+              "name": "messageRoutes.js",
+              "type": "file"
+            },
+            {
+              "name": "orbitRoutes.js",
+              "type": "file"
+            },
+            {
+              "name": "readStatusRoutes.js",
+              "type": "file"
+            },
+            {
+              "name": "userRoutes.js",
+              "type": "file"
+            }
+          ]
+        },
+        {
+          "name": "socket",
+          "type": "folder",
+          "children": [
+            {
+              "name": "socketHandler.js",
+              "type": "file"
+            }
+          ]
+        },
+        {
+          "name": "utils",
+          "type": "folder",
+          "children": [
+            {
+              "name": "connectionUtils.js",
+              "type": "file"
+            },
+            {
+              "name": "e2eeCrypto.js",
+              "type": "file"
+            },
+            {
+              "name": "e2eeSessions.js",
+              "type": "file"
+            },
+            {
+              "name": "findUserByEclipseId.js",
+              "type": "file"
+            }
+          ]
+        },
+        {
+          "name": ".gitignore",
+          "type": "file"
+        },
+        {
+          "name": "package-lock.json",
+          "type": "file"
+        },
+        {
+          "name": "package.json",
+          "type": "file"
+        },
+        {
+          "name": "server.js",
+          "type": "file"
+        }
+      ]
+    },
+    {
+      "name": "frontend",
+      "type": "folder",
+      "children": [
+        {
+          "name": "public",
+          "type": "folder",
+          "children": [
+            {
+              "name": "apple-touch-icon.png",
+              "type": "file"
+            },
+            {
+              "name": "favicon-96x96.png",
+              "type": "file"
+            },
+            {
+              "name": "favicon.ico",
+              "type": "file"
+            },
+            {
+              "name": "favicon.svg",
+              "type": "file"
+            },
+            {
+              "name": "site.webmanifest",
+              "type": "file"
+            },
+            {
+              "name": "web-app-manifest-192x192.png",
+              "type": "file"
+            },
+            {
+              "name": "web-app-manifest-512x512.png",
+              "type": "file"
+            }
+          ]
+        },
+        {
+          "name": "src",
+          "type": "folder",
+          "children": [
+            {
+              "name": "assets",
+              "type": "folder",
+              "children": [
+                {
+                  "name": "chatbackground.svg",
+                  "type": "file"
+                },
+                {
+                  "name": "delete-section-banner.png",
+                  "type": "file"
+                },
+                {
+                  "name": "favicon.svg",
+                  "type": "file"
+                }
+              ]
+            },
+            {
+              "name": "components",
+              "type": "folder",
+              "children": [
+                {
+                  "name": "pages",
+                  "type": "folder",
+                  "children": [
+                    {
+                      "name": "Chats.jsx",
+                      "type": "file"
+                    },
+                    {
+                      "name": "ConnectionRequestsModal.jsx",
+                      "type": "file"
+                    },
+                    {
+                      "name": "LandingPage.jsx",
+                      "type": "file"
+                    },
+                    {
+                      "name": "LoadingPage.jsx",
+                      "type": "file"
+                    },
+                    {
+                      "name": "Login.jsx",
+                      "type": "file"
+                    },
+                    {
+                      "name": "MessageArea.jsx",
+                      "type": "file"
+                    },
+                    {
+                      "name": "NotFound.jsx",
+                      "type": "file"
+                    },
+                    {
+                      "name": "SignUp.jsx",
+                      "type": "file"
+                    }
+                  ]
+                },
+                {
+                  "name": "ui",
+                  "type": "folder",
+                  "children": [
+                    {
+                      "name": "AddFriendPopup.jsx",
+                      "type": "file"
+                    },
+                    {
+                      "name": "DeleteAccountModal.jsx",
+                      "type": "file"
+                    },
+                    {
+                      "name": "DownloadRequestDialog.jsx",
+                      "type": "file"
+                    },
+                    {
+                      "name": "EditProfileModal.jsx",
+                      "type": "file"
+                    },
+                    {
+                      "name": "FileUpload.jsx",
+                      "type": "file"
+                    },
+                    {
+                      "name": "LazyImageLoader.jsx",
+                      "type": "file"
+                    },
+                    {
+                      "name": "LegalitiesModal.jsx",
+                      "type": "file"
+                    },
+                    {
+                      "name": "MessageBubble.jsx",
+                      "type": "file"
+                    },
+                    {
+                      "name": "MusicComponent.jsx",
+                      "type": "file"
+                    },
+                    {
+                      "name": "NotificationModal.jsx",
+                      "type": "file"
+                    },
+                    {
+                      "name": "ProtectedContent.jsx",
+                      "type": "file"
+                    },
+                    {
+                      "name": "SessionManagementModal.jsx",
+                      "type": "file"
+                    },
+                    {
+                      "name": "ThemeToggle.jsx",
+                      "type": "file"
+                    },
+                    {
+                      "name": "UserMenuModal.jsx",
+                      "type": "file"
+                    },
+                    {
+                      "name": "UserSearch.jsx",
+                      "type": "file"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "App.css",
+              "type": "file"
+            },
+            {
+              "name": "App.jsx",
+              "type": "file"
+            },
+            {
+              "name": "main.jsx",
+              "type": "file"
+            }
+          ]
+        },
+        {
+          "name": ".gitignore",
+          "type": "file"
+        },
+        {
+          "name": "README.md",
+          "type": "file"
+        },
+        {
+          "name": "design.md",
+          "type": "file"
+        },
+        {
+          "name": "eslint.config.js",
+          "type": "file"
+        },
+        {
+          "name": "index.html",
+          "type": "file"
+        },
+        {
+          "name": "package-lock.json",
+          "type": "file"
+        },
+        {
+          "name": "package.json",
+          "type": "file"
+        },
+        {
+          "name": "vite.config.js",
+          "type": "file"
+        }
+      ]
+    },
+    {
+      "name": "README.md",
+      "type": "file"
+    }
+  ],
+  "metadata": {
+    "generated": "2026-12-13T17:16:27.171Z",
+    "generator": "FileTree Pro Extension",
+    "version": "0.2.0",
+    "showIcons": false,
+    "maxDepth": 15
+  }
+}

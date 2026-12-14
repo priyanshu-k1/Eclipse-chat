@@ -11,17 +11,35 @@ const messageSchema = new mongoose.Schema({
     ref: 'User',
     required: true
   },
+  // Legacy server-side AES-GCM payload. Only required for pre-E2EE messages.
   content: {
     type: String,
-    required: true
+    required: function () { return !this.e2ee; }
   },
   iv: {
     type: String,
-    required: true
+    required: function () { return !this.e2ee; }
   },
   authTag: {
     type: String,
-    required: true
+    required: function () { return !this.e2ee; }
+  },
+  // E2EE payload: one ciphertext envelope per recipient device, including the
+  // sender's own other devices. The server never sees plaintext.
+  e2ee: {
+    type: Boolean,
+    default: false
+  },
+  senderDeviceId: {
+    type: String
+  },
+  envelopes: {
+    type: [new mongoose.Schema({
+      deviceId: { type: String, required: true },
+      kind: { type: Number, required: true },   // 0 = prekey (session setup), 1 = normal ratchet message
+      body: { type: String, required: true }    // base64 ciphertext
+    }, { _id: false })],
+    default: undefined
   },
   messageType: {
     type: String,
@@ -82,4 +100,4 @@ messageSchema.methods.markAsSeen = async function () {
   }
 };
 
-module.exports = mongoose.model('Message', messageSchema);
+module.exports = mongoose.model('Message', messageSchema);

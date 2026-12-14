@@ -1,4 +1,3 @@
-const mongoose = require("mongoose");
 const Orbit = require("../models/orbitModel");
 
 async function getOrbitIdByUserId(currentUserId, otherUserId) {

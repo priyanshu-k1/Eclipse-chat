@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const encryptor = require('file-encryptor');
 require('dotenv').config();
 
 const ALGORITHM = 'aes-256-gcm';
@@ -23,5 +24,15 @@ function decryptMessage(encryptedData, iv, authTag) {
     decrypted += decipher.final('utf8');
     return decrypted;
 }
+// File Encryption
+function encryptFile(inputPath, outputPath, callback) {
+    const options = { key: SECRET_KEY, algorithm: ALGORITHM };
+    encryptor.encryptFile(inputPath, outputPath, options, callback);
+}
+// File Decryption
+function decryptFile(inputPath, outputPath, callback) {
+    const options = { key: SECRET_KEY, algorithm: ALGORITHM };
+    encryptor.decryptFile(inputPath, outputPath, options, callback);
+}
 
-module.exports = { encryptMessage, decryptMessage };
+module.exports = { encryptMessage, decryptMessage, encryptFile, decryptFile };

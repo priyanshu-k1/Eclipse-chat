@@ -1,5 +1,4 @@
 const mongoose = require("mongoose");
-const bcrypt = require("bcryptjs");
 
 const userSchema = new mongoose.Schema(
   {
@@ -51,11 +50,17 @@ const userSchema = new mongoose.Schema(
         ref: "User",
       },
     ],
+    // End-to-end encryption: public half of the account root key (Ed25519, base64).
+    // Pinned by the first device; contacts verify every device key against it.
+    rootKey: { type: String, default: null },
+    rootKeyVersion: { type: Number, default: 0 },
     tokens: [
       {
         token: { type: String, required: true },
         userAgent: { type: String },
         device: { type: String },
+        // Set once this session is bound to an E2EE device (see e2eeController.bindDevice)
+        deviceId: { type: String },
         createdAt: { type: Date, default: Date.now },
       },
     ],
