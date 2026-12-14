@@ -4,7 +4,7 @@ const multer = require('multer');
 const {uploadFile,uploadMultipleFiles,deleteFile,sendFiles}= require('../controllers/fileUploadController');
 const { authenticate } = require('../middleware/authMiddleware');
 
-// Configure multer for memory storage
+
 const storage = multer.memoryStorage();
 const upload = multer({
   storage: storage,

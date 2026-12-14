@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const path = require('path');
 const { supabase, BUCKET, isOwnPath, signFileMetadata } = require('../config/supabase');
 const Message = require('../models/messageModel');
-const { encryptMessage } = require('../micro-service/encryptionService');
+const { encryptMessage } = require('../micro-service/EncryptionService');
 const findUserByEclipseId = require('../utils/findUserByEclipseId');
 const { generateRoomId, checkOrbit } = require('./messagecontroller');
 
