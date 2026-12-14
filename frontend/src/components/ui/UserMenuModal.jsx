@@ -1,4 +1,3 @@
-/* eslint-disable react-hooks/set-state-in-effect */
 import { useRef, useEffect, useState, useId } from "react";
 import {
   X,
@@ -12,17 +11,18 @@ import {
   Trash2,
   FileText,
   BookText,
-  ShieldCheck,
+  ShieldCheck
 } from "lucide-react";
+
 import DeleteAccountModal from "../ui/DeleteAccountModal";
 import EditProfileModal from "../ui/EditProfileModal";
 import SessionManagementModal from "../ui/SessionManagementModal";
 import DevicesPanel from "../ui/DevicesPanel";
 import LegalitiesModal from "../ui/LegalitiesModal";
+import ThemeToggle from "../ui/ThemeToggle";
 
 const API_BASE =  import.meta.env.VITE_API_URL ||  "http://localhost:5001/api";
 
-/* Brand mark: a copper disc partly covered by a second disc (design.md 12.2). */
 const BrandMark = ({ size = 48, className = "" }) => {
   const maskId = useId();
   return (
@@ -90,21 +90,19 @@ const GROUPS = [
 ];
 
 const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAccount }) => {
-  // One value replaces the old pile of isXOpen flags: 'home' | 'edit' | 'sessions' | 'devices' | 'terms' | 'privacy' | 'delete' | 'logout'
   const [view, setView] = useState("home");
   const [copied, setCopied] = useState(false);
-
   const titleId = useId();
   const closeRef = useRef(null);
   const cancelLogoutRef = useRef(null);
+  const [wasOpen, setWasOpen] = useState(isOpen);
 
-  // Reset whenever the modal opens or closes
-  useEffect(() => {
+  if (wasOpen !== isOpen) {
+    setWasOpen(isOpen);
     setView("home");
     setCopied(false);
-  }, [isOpen]);
+  }
 
-  // Escape: close the logout confirmation first, otherwise the whole modal
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e) => {
@@ -127,8 +125,6 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
   useEffect(() => {
     if (view === "logout") cancelLogoutRef.current?.focus();
   }, [view]);
-
-  // Other parts of the app can jump straight to Edit profile
   useEffect(() => {
     window.openEditProfile = () => setView("edit");
     return () => {
@@ -230,12 +226,10 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
           </h2>
 
           <div className="flex min-h-0 flex-1">
-            {/* Menu column */}
             <nav
               aria-label="Account and settings"
               className={`${view === "home" || view === "logout" ? "flex" : "hidden"} min-h-0 w-full flex-col md:flex md:w-[20rem] md:shrink-0 md:border-r md:border-line`}
             >
-              {/* Profile header */}
               <div className="flex items-center gap-4 px-6 pb-4 pt-6">
                 <div className="avatar h-16 w-16 shrink-0 text-title-3">
                   {propUser?.avatar ? (
@@ -257,7 +251,7 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
                     </p>
                     <button
                       type="button"
-                      className="btn btn-ghost btn-icon btn-sm shrink-0"
+                      className="btn-sm shrink-0 hover:text-accent  disabled:opacity-50"
                       onClick={copyId}
                       disabled={!propUser?.eclipseId}
                       aria-label={copied ? "Copied" : "Copy your ID"}
@@ -270,19 +264,21 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
                     </button>
                   </div>
                 </div>
-                {/* Close for mobile (desktop close sits at the top right of the dialog) */}
-                <button
+               <button
                   type="button"
-                  className="btn btn-ghost btn-icon btn-sm shrink-0 md:hidden"
+                  className="btn btn-error btn-icon btn-sm shrink-0 md:hidden"
                   onClick={onClose}
                   aria-label="Close"
                 >
                   <X size={20} strokeWidth={1.5} aria-hidden="true" />
                 </button>
               </div>
-
-              {/* Groups */}
               <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">
+                <section>
+                  <h3 className="settings-title px-2 text-caption! font-medium! text-fg-muted">Appearance</h3>
+                  <ThemeToggle />
+                </section>
+
                 {GROUPS.map(({ title, items }) => (
                   <section key={title} className="mt-4 first:mt-0">
                     <h3 className="settings-title px-2 text-caption! font-medium! text-fg-muted">{title}</h3>
@@ -325,8 +321,6 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
                 ))}
               </div>
             </nav>
-
-            {/* Detail pane */}
             <section
               aria-label={paneTitle || "Details"}
               className={`${showPane ? "flex" : "hidden"} min-h-0 min-w-0 flex-1 flex-col md:flex`}
@@ -379,8 +373,6 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
           </div>
         </div>
       </div>
-
-      {/* Log out confirmation */}
       {view === "logout" && (
         <div
           className="modal modal-open z-1100! bg-scrim!"
