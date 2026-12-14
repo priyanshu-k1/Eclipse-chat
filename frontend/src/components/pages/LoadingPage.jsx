@@ -108,7 +108,7 @@ const LoadingPage = () => {
 
       if (!token) {
         await wait(MIN_SPLASH_MS);
-        if (!cancelled) navigate("/intro", { replace: true });
+        if (!cancelled) navigate("/welcome", { replace: true });
         return;
       }
 

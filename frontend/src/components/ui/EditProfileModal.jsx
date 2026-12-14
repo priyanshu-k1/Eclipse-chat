@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { Eye, EyeOff, TriangleAlert, CircleAlert, Check } from 'lucide-react';
-import ThemeToggle from './ThemeToggle';
+
 
 const BANNER_URL = 'https://res.cloudinary.com/dpmflnpcd/image/upload/v1797097847/21894134_2111.w030.n002.246B.p1.246_fusrqj.jpg';
 const FONTS = ['Montserrat', 'Roboto', 'OpenSans', 'Lato', 'SourceSansPro', 'Raleway', 'Ubuntu', 'PTSans', 'Oswald', 'NotoSans'];
@@ -230,7 +230,6 @@ const EditProfileModal = ({ isOpen, onClose, user, onUpdateProfile }) => {
       <div className="pb-6">
         <div className="relative h-36 bg-surface sm:h-44">
           <img src={BANNER_URL} alt="" className="h-full w-full object-cover" />
-          <ThemeToggle className="absolute! right-3 top-3" />
         </div>
 
         <div className="px-6">
@@ -319,8 +318,8 @@ const EditProfileModal = ({ isOpen, onClose, user, onUpdateProfile }) => {
             {successMessage && <p role="status" className="mt-4 flex gap-2 rounded-lg bg-success-soft p-3 text-caption text-fg"><Check size={16} />{successMessage}</p>}
 
             <div className="dialog-actions">
-              <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
-              <button type="submit" className="btn btn-primary" disabled={isLoading}>{isLoading ? 'Saving…' : 'Save changes'}</button>
+              <button type="button" className="bg-accent/30 rounded-2xl p-2" onClick={onClose}>Cancel</button>
+              <button type="submit" className="bg-accent rounded-2xl p-1" disabled={isLoading}>{isLoading ? 'Saving…' : 'Save changes'}</button>
             </div>
           </form>
         </div>
