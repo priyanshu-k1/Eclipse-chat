@@ -289,11 +289,6 @@ const FailedStep = ({ error, onRetry, onLogout }) => {
   );
 };
 
-/**
- * Wrap anything that needs working encryption. It makes sure this browser has an
- * approved device before rendering its children, and walks the user through
- * first-time setup, linking a new device, or recovery.
- */
 const DeviceGate = ({ children }) => {
   const navigate = useNavigate();
   const [token] = useState(() => localStorage.getItem("token"));
