@@ -1,7 +1,7 @@
 const Message = require('../models/messageModel');
 const Orbit = require('../models/orbitModel');
 const findUserByEclipseId = require('../utils/findUserByEclipseId');
-const { encryptMessage, decryptMessage } = require('../micro-service/encryptionService');
+const { encryptMessage, decryptMessage } = require('../micro-service/EncryptionService');
 const { supabase, BUCKET, isOwnPath, signFileMetadata } = require('../config/supabase');
 
 const USER_FIELDS = 'eclipseId username displayName avatar';
