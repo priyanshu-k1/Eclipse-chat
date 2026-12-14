@@ -12,10 +12,12 @@ import {
   Trash2,
   FileText,
   BookText,
+  ShieldCheck,
 } from "lucide-react";
 import DeleteAccountModal from "../ui/DeleteAccountModal";
 import EditProfileModal from "../ui/EditProfileModal";
 import SessionManagementModal from "../ui/SessionManagementModal";
+import DevicesPanel from "../ui/DevicesPanel";
 import LegalitiesModal from "../ui/LegalitiesModal";
 
 const API_BASE =  import.meta.env.VITE_API_URL ||  "http://localhost:5001/api";
@@ -50,6 +52,7 @@ const getInitials = (name) => {
 const VIEW_TITLES = {
   edit: "Edit profile",
   sessions: "Sessions",
+  devices: "Devices & encryption",
   terms: "Terms of service",
   privacy: "Privacy policy",
   delete: "Delete account",
@@ -61,6 +64,7 @@ const GROUPS = [
     items: [
       { id: "edit", title: "Edit profile", description: "Update your name, password and avatar.", Icon: User },
       { id: "sessions", title: "Sessions", description: "See and manage where you're signed in.", Icon: Laptop },
+      { id: "devices", title: "Devices & encryption", description: "Linked devices and your recovery code.", Icon: ShieldCheck },
     ],
   },
   {
@@ -86,7 +90,7 @@ const GROUPS = [
 ];
 
 const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAccount }) => {
-  // One value replaces the old pile of isXOpen flags: 'home' | 'edit' | 'sessions' | 'terms' | 'privacy' | 'delete' | 'logout'
+  // One value replaces the old pile of isXOpen flags: 'home' | 'edit' | 'sessions' | 'devices' | 'terms' | 'privacy' | 'delete' | 'logout'
   const [view, setView] = useState("home");
   const [copied, setCopied] = useState(false);
 
@@ -357,6 +361,7 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
                 )}
 
                 <SessionManagementModal isOpen={view === "sessions"} onClose={() => setView("home")} />
+                <DevicesPanel isOpen={view === "devices"} />
                 <LegalitiesModal isOpen={view === "terms" || view === "privacy"} type={view === "privacy" ? "privacy" : "terms"} />
                 <DeleteAccountModal
                   isOpen={view === "delete"}

@@ -285,13 +285,13 @@ const UserSearch = ({ onUserSelect }) => {
       </div>
 
       {createPortal(
-        <div className="toast toast-center toast-bottom bottom-20 z-50 w-full max-w-sm font-sans md:bottom-0">
+        <div className="toast toast-center toast-bottom pointer-events-none bottom-20 z-50 min-h-0 w-full max-w-sm font-sans shadow-none md:bottom-0">
           <AnimatePresence>
             {toast && (
               <motion.div
                 key={toast.id}
                 role={toast.type === "error" ? "alert" : "status"}
-                className="alert flex rounded-xl border-0 bg-base-content text-sm text-base-100 shadow-lg"
+                className="alert pointer-events-auto flex rounded-xl border-0 bg-base-content text-sm text-base-100 shadow-lg"
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 8 }}

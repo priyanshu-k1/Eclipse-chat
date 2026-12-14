@@ -235,7 +235,16 @@
   --radius-tail: 0.25rem;
   --radius-item: 0.5rem;
 }
+.protected-content {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+}
 
+.protected-content img {
+  -webkit-user-drag: none;
+  user-select: none;
+}
 @theme inline {
   --color-bg: var(--bg);
   --color-surface: var(--surface);

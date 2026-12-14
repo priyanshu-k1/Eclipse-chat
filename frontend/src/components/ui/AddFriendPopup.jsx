@@ -29,7 +29,7 @@ const AddFriendPopup = ({ onAccept, onClose, isVisible = true, username = "User"
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 16, scale: 0.98 }}
             transition={{ duration: 0.22, ease: [0.2, 0, 0, 1] }}
-            className="fixed inset-x-4 bottom-[calc(6rem+env(safe-area-inset-bottom,0px))] z-[1200] mx-auto max-w-xs md:left-[23.25rem] lg:left-[25rem] rounded-xl border border-control bg-elevated p-5 text-center text-fg shadow-dialog"
+            className="fixed inset-x-4 bottom-[calc(6rem+env(safe-area-inset-bottom,0px))] z-1200 mx-auto max-w-xs md:left-93 lg:left-100 rounded-xl border border-control bg-elevated p-5 text-center text-fg shadow-dialog"
           >
             <div className="relative mx-auto h-18 w-18">
               <div className="grid h-full w-full place-items-center overflow-hidden rounded-full bg-selected text-title-1">

@@ -12,6 +12,7 @@ const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001';
 const API = `${API_URL}/api`;
 const POLL_INTERVAL_MS = 5000;
 const NEW_MESSAGE_EVENTS = ['receive_message', 'new_message', 'message_received'];
+const PERMISSION_EVENTS = ['download_permission_request', 'download_permission_response'];
 const GROUP_GAP_MS = 5 * 60 * 1000;
 
 const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
@@ -433,7 +434,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
     });
 
     const refetch = () => fetchConversation({ silent: true });
-    NEW_MESSAGE_EVENTS.forEach((event) => s.on(event, refetch));
+    [...NEW_MESSAGE_EVENTS, ...PERMISSION_EVENTS].forEach((event) => s.on(event, refetch));
 
     const pingInterval = setInterval(() => s.emit('ping'), 30000);
 
@@ -628,6 +629,10 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
     [currentId, setupMessageExpirationTimeout, showNotification]
   );
 
+  const handlePermissionChange = useCallback((messageId, downloadStatus) => {
+    setMessages((prev) => prev.map((msg) => (msg.id === messageId ? { ...msg, downloadStatus } : msg)));
+  }, []);
+
   const stopTyping = () => {
     clearTimeout(typingTimerRef.current);
     if (isTypingRef.current && socket && selectedId) {
@@ -787,7 +792,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
 
   return (
     <div
-      className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-bg text-fg"
+      className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-bg text-fg max-md:fixed max-md:inset-x-0 max-md:top-0 max-md:z-10 max-md:h-dvh"
       onContextMenu={(e) => {
         e.preventDefault();
       }}
@@ -815,7 +820,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
       </div>
 
       <div
-        className="thread-scroll"
+        className="thread-scroll min-h-0 flex-1"
         ref={messagesContainerRef}
         onScroll={handleMessagesScroll}
         aria-busy={isLoading}
@@ -840,8 +845,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
                     formatTime={formatTime}
                     formatExpirationTime={formatExpirationTime}
                     onSaveMessage={handleSaveMessage}
-                    currentUser={currentUser}
-                    socket={socket}
+                    onPermissionChange={handlePermissionChange}
                     groupPosition={groupPosition}
                   />
                 </div>
@@ -870,7 +874,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
         />
       )}
 
-      <div className="composer-wrap">
+      <div className="composer-wrap shrink-0">
         <form onSubmit={handleSendMessage} className="composer">
           <div className="tooltip tooltip-top" data-tip="Attach file">
             <button

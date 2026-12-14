@@ -3,6 +3,10 @@ const Orbit = require('../models/orbitModel');
 const bcrypt = require('bcryptjs');
 const { getSocketIO } = require('../socket/socketHandler');
 const UAParser = require('ua-parser-js');
+const Device = require('../models/deviceModel');
+const OneTimeKey = require('../models/oneTimeKeyModel');
+const KeyBackup = require('../models/keyBackupModel');
+const { getActiveDevice, revokeDevices, planSessionPurge } = require('../utils/e2eeSessions');
 
 
 
@@ -168,6 +172,11 @@ const deleteUser = async (req, res) => {
         } catch (socketError) {
             console.warn('Socket notification failed:', socketError.message);
         }
+        await Promise.all([
+            Device.deleteMany({ userId }),
+            OneTimeKey.deleteMany({ userId }),
+            KeyBackup.deleteMany({ userId })
+        ]);
         await User.findByIdAndDelete(userId);
         console.log('User account deleted successfully');
 
@@ -466,8 +475,29 @@ const terminateSession = async (req, res) => {
             return res.status(400).json({ message: 'Cannot terminate current session. Use logout instead.' });
         }
 
+        // Once enrolled in E2EE, only an approved device may end other sessions, and
+        // only the primary device may end the primary device's sessions.
+        if (user.rootKey) {
+            const acting = await getActiveDevice(user._id, req.deviceId);
+            if (!acting) {
+                return res.status(403).json({ message: 'Approve this device before managing sessions.', type: 'device_not_active' });
+            }
+            if (sessionExists.deviceId && sessionExists.deviceId !== acting.deviceId) {
+                const target = await getActiveDevice(user._id, sessionExists.deviceId);
+                if (target && target.isPrimary) {
+                    return res.status(403).json({ message: 'Only the primary device can end its own sessions.', type: 'primary_protected' });
+                }
+            }
+        }
+
+        const removedDeviceId = sessionExists.deviceId;
         user.tokens = user.tokens.filter(tokenObj => tokenObj._id.toString() !== sessionId);
         await user.save();
+
+        // Ending a device's last session unlinks the device itself.
+        if (removedDeviceId && !user.tokens.some(t => t.deviceId === removedDeviceId)) {
+            await revokeDevices(user, [removedDeviceId]);
+        }
 
         res.status(200).json({ 
             message: 'Session terminated successfully'
@@ -490,13 +520,19 @@ const terminateAllOtherSessions = async (req, res) => {
         if (!user) {
             return res.status(404).json({ message: 'User not found' });
         }
-        const currentSession = user.tokens.find(tokenObj => tokenObj.token === req.token);
-        user.tokens = currentSession ? [currentSession] : [];
-        
+        const plan = await planSessionPurge(user, req);
+        if (plan.error) {
+            return res.status(plan.error.status).json(plan.error.body);
+        }
+        user.tokens = plan.keepTokens;
         await user.save();
+        await revokeDevices(user, plan.revokeIds);
 
         res.status(200).json({ 
-            message: 'All other sessions terminated successfully'
+            message: plan.skippedPrimary
+                ? 'Other sessions terminated. The primary device was kept; remove it from the primary device itself.'
+                : 'All other sessions terminated successfully',
+            skippedPrimary: plan.skippedPrimary
         });
     } catch (error) {
         console.error('Error terminating other sessions:', error);
@@ -550,4 +586,4 @@ module.exports = {
     terminateSession,
     terminateAllOtherSessions,
     getSessionInfo
-};
+};

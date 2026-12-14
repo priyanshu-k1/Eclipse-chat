@@ -461,7 +461,7 @@ const Hero = () => {
             with disappearing messages and no tracking.
           </motion.p>
           <motion.div {...rise(0.4)} className="mt-8 flex flex-wrap justify-center gap-3 sm:mt-9">
-            <Button href="/app" size="lg">
+            <Button href="/login" size="lg">
               Let&apos;s get started
             </Button>
           </motion.div>
@@ -537,7 +537,7 @@ const PreviewStage = () => {
 };
 
 const statement =
-  "Nothing you say is stored for us to read. Nothing you do is tracked. Every message disappears when you decide.";
+  "Your conversations belong to you. Not us. No tracking, no unwanted eyes, no strings attached. Just private communication, on your terms.";
 
 const Word = ({ word, range, progress }) => {
   const opacity = useTransform(progress, range, [0.18, 1]);

@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useId, useRef } from "react";
 import { X, Check, UserMinus, CircleAlert } from "lucide-react";
 
-const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:5001/api";
+const API_BASE = `${import.meta.env.VITE_API_URL || "http://localhost:5001"}/api`;
 
 const TABS = [
   { key: "requests", label: "Requests" },
@@ -63,7 +63,7 @@ const apiFetch = (path, method = "GET") => {
 };
 
 const Person = ({ user, children }) => (
-  <li className="flex min-h-16 items-center gap-3 rounded-md px-3 py-2 transition-colors duration-[120ms] hover:bg-hover">
+  <li className="flex min-h-16 items-center gap-3 rounded-md px-3 py-2 transition-colors duration-120 hover:bg-hover">
     <div className="avatar h-10 w-10 shrink-0">
       {user.avatar ? (
         <img src={user.avatar} alt="" className="h-full w-full object-cover" />

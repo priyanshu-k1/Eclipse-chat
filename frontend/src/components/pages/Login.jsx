@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowLeft, Check, CircleAlert, Eye, EyeOff, Lock, Timer } from "lucide-react";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5001";
+const API_URL = `${import.meta.env.VITE_API_URL || "http://localhost:5001"}/api`;
 const EASE = [0.22, 0.8, 0.28, 1];
 
 const inputClass =
@@ -56,7 +56,7 @@ const Login = () => {
     setStatus("loading");
 
     try {
-      const res = await fetch(`${API_URL}/api/auth/signin`, {
+      const res = await fetch(`${API_URL}/auth/signin`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

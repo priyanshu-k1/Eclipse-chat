@@ -140,6 +140,11 @@ const respondToOrbit = (status) => async (req, res) => {
 const acceptOrbit = respondToOrbit('accepted');
 const denyOrbit = respondToOrbit('denied');
 
+const getDownloadStatus = (message) =>
+    message.fileMetadata?.downloadPermissions?.find(
+        (p) => String(p.userId) === String(message.receiver?._id)
+    )?.status || null;
+
 const getConversation = async (req, res) => {
     try {
         const { page = 1, limit = 50 } = req.query;
@@ -166,6 +171,7 @@ const getConversation = async (req, res) => {
             timestamp: message.createdAt,
             messageType: message.messageType || 'text',
             fileMetadata: await signFileMetadata(message.fileMetadata, message.sender?.eclipseId),
+            downloadStatus: getDownloadStatus(message),
             expiresAt: message.expiresAt,
             isSavedBySender: message.isSavedBySender,
             isSavedByReceiver: message.isSavedByReceiver,

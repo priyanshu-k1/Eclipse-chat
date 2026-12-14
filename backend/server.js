@@ -15,6 +15,7 @@ const {initializeSocket} = require('./socket/socketHandler');
 const readStatusRoutes = require('./routes/readStatusRoutes');
 const messageRoutes=require('./routes/messageRoutes')
 const fileRoutes = require('./routes/fileRoutes');
+const e2eeRoutes = require('./routes/e2eeRoutes');
 
 
 // Initialize Express app and HTTP server
@@ -55,6 +56,7 @@ app.use('/api/orbits', orbitRoutes);
 app.use('/api/messages/read-status', readStatusRoutes);
 app.use('/api/messages',messageRoutes);
 app.use('/api/files', fileRoutes);
+app.use('/api/e2ee', e2eeRoutes);
 
 // Error handling middleware
 app.use((err, req, res, next) => {

@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+/* eslint-disable react-hooks/set-state-in-effect */
+import { useState, useRef, useEffect, useCallback } from 'react';
 import {
   Check,
   CircleAlert,
@@ -15,7 +16,8 @@ import {
   X,
 } from 'lucide-react';
 
-const API_BASE = 'http://localhost:5001/api';
+/* eslint-disable react-hooks/set-state-in-effect */
+const API_BASE = `${import.meta.env.VITE_API_URL || "http://localhost:5001"}/api`;
 
 const formatFileSize = (bytes) => {
   if (!bytes) return '0 B';

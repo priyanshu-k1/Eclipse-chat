@@ -10,7 +10,7 @@ import ConnectionRequestsModal from "./ConnectionRequestsModal";
 import MessageArea from "./MessageArea";
 import logo from "../../assets/favicon.svg"
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5001/api";
+const API_URL = `${import.meta.env.VITE_API_URL || "http://localhost:5001"}/api`;
 const EASE = [0.2, 0, 0, 1];
 const TABS = [
   { id: "all", label: "All" },

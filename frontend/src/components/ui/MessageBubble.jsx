@@ -1,6 +1,7 @@
-/* eslint-disable react-hooks/set-state-in-effect */
+/* eslint-disable react-hooks/set-state-in-effect */  
 /* eslint-disable react-hooks/static-components */
 import { memo, useState, useEffect, useRef, useId } from "react";
+import { motion } from "framer-motion";
 import {
   Check,
   CheckCheck,
@@ -10,6 +11,7 @@ import {
   Download,
   Clock,
   CircleAlert,
+  Info,
   X,
   Image as ImageIcon,
   Video,
@@ -21,8 +23,10 @@ import {
   File as FileIcon,
 } from "lucide-react";
 import LazyImageLoader from "../ui/LazyImageLoader";
+import MusicComponent from "./MusicComponent";
+import DownloadRequestDialog from "../ui/DownloadRequestDialog";
 
-const API_BASE = "http://localhost:5001/api";
+const API_BASE =`${import.meta.env.VITE_API_URL || "http://localhost:5001"}/api`;
 
 const getFileIcon = (fileType) => {
   if (fileType?.startsWith("image/")) return ImageIcon;
@@ -109,8 +113,7 @@ const MessageBubble = ({
   formatTime,
   onSaveMessage,
   onCopyMessage,
-  currentUser,
-  socket,
+  onPermissionChange,
   groupPosition = "single",
 }) => {
   const [isActionLoading, setIsActionLoading] = useState(false);
@@ -118,10 +121,8 @@ const MessageBubble = ({
   const [copied, setCopied] = useState(false);
   const [expiry, setExpiry] = useState(null);
   const [imageViewerOpen, setImageViewerOpen] = useState(false);
-  const [downloadPermissionStatus, setDownloadPermissionStatus] = useState(null);
   const [downloadError, setDownloadError] = useState("");
-  const [showPermissionRequest, setShowPermissionRequest] = useState(false);
-  const [pendingRequester, setPendingRequester] = useState(null);
+  const [requestOpen, setRequestOpen] = useState(false);
 
   const totalTimeRef = useRef(null);
   const viewerRef = useRef(null);
@@ -134,11 +135,21 @@ const MessageBubble = ({
 
   const isMediaFile = message.messageType === "file";
   const isImage = isMediaFile && message.fileMetadata?.fileType?.startsWith("image/");
+  const isAudio = isMediaFile && message.fileMetadata?.fileType?.startsWith("audio/");
   const isEndOfGroup = groupPosition === "single" || groupPosition === "last";
+
+  const downloadStatus = message.downloadStatus;
+  const hasPendingRequest = isFromMe && isMediaFile && downloadStatus === "pending";
+  const requesterName =
+    message.receiver?.displayName || message.receiver?.username || "The recipient";
 
   useEffect(() => {
     return () => clearTimeout(copyTimerRef.current);
   }, []);
+
+  useEffect(() => {
+    if (!hasPendingRequest) setRequestOpen(false);
+  }, [hasPendingRequest]);
 
   useEffect(() => {
     const dialog = viewerRef.current;
@@ -172,33 +183,6 @@ const MessageBubble = ({
     const interval = setInterval(tick, 1000);
     return () => clearInterval(interval);
   }, [message.isSeen, message.expiresAt, isSavedByBoth]);
-
-  useEffect(() => {
-    if (!socket || !isMediaFile) return;
-
-    const sameMessage = (id) => String(message.id).trim() === String(id).trim();
-
-    const handlePermissionRequest = (data) => {
-      if (sameMessage(data.messageId)) {
-        setPendingRequester(data.requester);
-        setShowPermissionRequest(true);
-      }
-    };
-
-    const handlePermissionResponse = (data) => {
-      if (sameMessage(data.messageId)) {
-        setDownloadPermissionStatus(data.status);
-        setShowPermissionRequest(false);
-      }
-    };
-
-    socket.on("download_permission_request", handlePermissionRequest);
-    socket.on("download_permission_response", handlePermissionResponse);
-    return () => {
-      socket.off("download_permission_request", handlePermissionRequest);
-      socket.off("download_permission_response", handlePermissionResponse);
-    };
-  }, [socket, isMediaFile, message.id]);
 
   const handleSaveClick = async () => {
     setIsActionLoading(true);
@@ -240,14 +224,6 @@ const MessageBubble = ({
         return;
       }
 
-      const existingPermission = message.fileMetadata?.downloadPermissions?.find(
-        (p) => p.userId === currentUser._id
-      );
-      if (existingPermission?.status === "granted") {
-        await saveBlob(fileUrl, fileName);
-        return;
-      }
-
       const response = await fetch(`${API_BASE}/messages/download/request/${message.id}`, {
         method: "POST",
         headers: {
@@ -257,14 +233,14 @@ const MessageBubble = ({
       });
       const data = await response.json();
 
-      if (!response.ok) {
-        setDownloadError(data.message || "Couldn't request the file. Try again.");
-        return;
-      }
       if (data.type === "auto_granted" || data.type === "already_granted") {
         await saveBlob(data.fileMetadata?.fileUrl || fileUrl, fileName);
-      } else if (data.type === "permission_requested") {
-        setDownloadPermissionStatus("pending");
+      } else if (data.type === "permission_requested" || data.type === "already_pending") {
+        onPermissionChange(message.id, "pending");
+      } else if (data.type === "permission_denied") {
+        onPermissionChange(message.id, "denied");
+      } else if (!response.ok) {
+        setDownloadError(data.message || "Couldn't request the file. Try again.");
       }
     } catch (error) {
       console.error("Download error:", error);
@@ -272,7 +248,7 @@ const MessageBubble = ({
     }
   };
 
-  const handlePermissionResponse = async (action) => {
+  const respondToRequest = async (action) => {
     try {
       const response = await fetch(`${API_BASE}/messages/download/respond/${message.id}`, {
         method: "POST",
@@ -281,16 +257,17 @@ const MessageBubble = ({
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          requesterEclipseId: pendingRequester.eclipseId,
+          requesterEclipseId: message.receiver.eclipseId,
           action,
         }),
       });
-      if (response.ok) {
-        setShowPermissionRequest(false);
-        setPendingRequester(null);
-      }
+      const data = await response.json();
+      if (!response.ok) return data.message || "Couldn't send your answer. Try again.";
+      onPermissionChange(message.id, data.status);
+      return null;
     } catch (error) {
       console.error("Permission response error:", error);
+      return "Couldn't send your answer. Check your connection and try again.";
     }
   };
 
@@ -305,7 +282,7 @@ const MessageBubble = ({
     : null;
 
   const renderDownloadButton = () => {
-    if (downloadPermissionStatus === "pending") {
+    if (downloadStatus === "pending") {
       return (
         <button type="button" className="btn btn-ghost btn-sm" disabled>
           <Clock size={16} strokeWidth={1.5} aria-hidden="true" />
@@ -313,7 +290,7 @@ const MessageBubble = ({
         </button>
       );
     }
-    if (downloadPermissionStatus === "denied") {
+    if (downloadStatus === "denied") {
       return (
         <span className="inline-flex items-center gap-2 px-1 text-caption text-danger">
           <CircleAlert size={16} strokeWidth={1.5} aria-hidden="true" />
@@ -386,6 +363,12 @@ const MessageBubble = ({
                     className="max-h-90 rounded-sm object-cover"
                   />
                 </button>
+              ) : isAudio ? (
+                <MusicComponent
+                  src={message.fileMetadata.fileUrl}
+                  fileName={message.fileMetadata.fileName}
+                  seed={String(message.id)}
+                />
               ) : (
                 <div className="flex items-center gap-3">
                   <div className="grid size-10 shrink-0 place-items-center rounded-md bg-selected text-fg-muted">
@@ -405,6 +388,27 @@ const MessageBubble = ({
               <p className="text-message whitespace-pre-wrap">{message.content}</p>
             )}
           </div>
+
+          {hasPendingRequest && (
+            <motion.div
+              className="tooltip tooltip-top shrink-0"
+              data-tip="Download request"
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
+            >
+              <button
+                type="button"
+                className="btn btn-square btn-sm relative border-0 bg-accent-soft text-accent-text"
+                aria-label={`${requesterName} wants to download this file. Review request`}
+                aria-haspopup="dialog"
+                onClick={() => setRequestOpen(true)}
+              >
+                <Info size={18} strokeWidth={1.5} aria-hidden="true" />
+                <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-accent" aria-hidden="true" />
+              </button>
+            </motion.div>
+          )}
 
           {!isMediaFile && !message.isOptimistic && (
             <div
@@ -434,26 +438,6 @@ const MessageBubble = ({
             </div>
           )}
         </div>
-
-        {isFromMe && showPermissionRequest && pendingRequester && (
-          <div role="alert" className="alert alert-soft mt-2 max-w-full flex-wrap gap-3 px-3 py-2 text-caption">
-            <span className="min-w-0 text-fg">
-              {pendingRequester.displayName || pendingRequester.username} wants to download this file.
-            </span>
-            <div className="flex shrink-0 gap-2">
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => handlePermissionResponse("deny")}>
-                Deny
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => handlePermissionResponse("grant")}
-              >
-                Allow
-              </button>
-            </div>
-          </div>
-        )}
 
         {isMediaFile && !isFromMe && <div className="mt-1">{renderDownloadButton()}</div>}
 
@@ -488,6 +472,15 @@ const MessageBubble = ({
         )}
       </div>
 
+      {hasPendingRequest && requestOpen && (
+        <DownloadRequestDialog
+          requesterName={requesterName}
+          fileName={message.fileMetadata.fileName}
+          onRespond={respondToRequest}
+          onClose={() => setRequestOpen(false)}
+        />
+      )}
+
       {isImage && (
         <dialog
           ref={viewerRef}
@@ -501,10 +494,14 @@ const MessageBubble = ({
                 <p id={viewerTitleId} className="min-w-0 flex-1 truncate text-label">
                   {message.fileMetadata.fileName}
                 </p>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={handleDownload}>
-                  <Download size={16} strokeWidth={1.5} aria-hidden="true" />
-                  Download
-                </button>
+                {isFromMe ? (
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={handleDownload}>
+                    <Download size={16} strokeWidth={1.5} aria-hidden="true" />
+                    Download
+                  </button>
+                ) : (
+                  renderDownloadButton()
+                )}
                 <form method="dialog">
                   <button
                     type="submit"

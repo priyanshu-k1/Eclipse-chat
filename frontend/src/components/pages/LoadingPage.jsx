@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { CircleAlert, Clock } from "lucide-react";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5001";
+const API_URL = `${import.meta.env.VITE_API_URL || "http://localhost:5001"}/api`;
 const MIN_SPLASH_MS = 900;
 const EASE = [0.22, 0.8, 0.28, 1];
 
@@ -114,7 +114,7 @@ const LoadingPage = () => {
 
       try {
         const [res] = await Promise.all([
-          fetch(`${API_URL}/api/auth/verify`, {
+          fetch(`${API_URL}/auth/verify`, {
             method: "GET",
             headers: {
               Authorization: `Bearer ${token}`,

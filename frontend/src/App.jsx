@@ -7,16 +7,17 @@ import Login from './components/pages/Login.jsx';
 import Chats from './components/pages/Chats.jsx';
 import NotFound from './components/pages/NotFound.jsx';
 import LoadingPage from './components/pages/LoadingPage.jsx';
+import DeviceGate from './components/pages/DeviceGate.jsx';
 
 function App() {
   return (
     <Router>
       <Routes>
         <Route path="/" element={<LoadingPage/>} />
-        <Route path="/intro" element={<LandingPage/>} />
+        <Route path="/welcome" element={<LandingPage/>} />
         <Route path="/signup" element={<SignUp />} />
         <Route path="/login" element={<Login />} />
-        <Route path="/chats" element={<Chats/>} />
+        <Route path="/chats" element={<DeviceGate><Chats/></DeviceGate>} />
         <Route path="*" element={<NotFound />} />
       </Routes>
     </Router>

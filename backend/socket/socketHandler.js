@@ -66,13 +66,16 @@ const initializeSocket = (server) => {
       const token = socket.handshake.auth?.token;
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
       const user = await User.findOne({ _id: decoded.id, 'tokens.token': token })
-        .select('eclipseId username');
+        .select('eclipseId username tokens.$');
 
       if (!user) return next(new Error('Authentication failed'));
 
       socket.userId = user._id.toString();
       socket.eclipseId = user.eclipseId;
       socket.username = user.username;
+      // Device this session is bound to (set by POST /api/e2ee/devices or /devices/bind).
+      // Connect the socket AFTER binding, or reconnect once it is bound.
+      socket.deviceId = user.tokens?.[0]?.deviceId || null;
       next();
     } catch (error) {
       next(new Error('Authentication failed'));
@@ -82,6 +85,8 @@ const initializeSocket = (server) => {
   io.on('connection', (socket) => {
     const { eclipseId, username } = socket;
     socket.join(`user_${eclipseId}`);
+    // Per-device room: E2EE envelopes are delivered here, one ciphertext per device.
+    if (socket.deviceId) socket.join(`device_${socket.deviceId}`);
 
     socket.on('user_authenticated', () => {
       onlineUsers.set(eclipseId, {
