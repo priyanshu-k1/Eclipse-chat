@@ -187,7 +187,7 @@ const LoadingPage = () => {
         notice={notice}
         onLogin={() => navigate("/login", { replace: true })}
         onRetry={() => setAttempt((a) => a + 1)}
-        onExit={() => navigate("/intro", { replace: true })}
+        onExit={() => navigate("/welcome", { replace: true })}
       />
     </div>
   );

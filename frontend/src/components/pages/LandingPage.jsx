@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import {AnimatePresence,motion,useMotionValueEvent,useReducedMotion,useScroll,useSpring,useTransform} from "framer-motion";
 import {Check,CheckCheck,ChevronDown,EyeOff,Lock,Menu,Moon,Paperclip,Phone,Search,Send,Sun,Timer, Video,X,} from "lucide-react";
 import logo from "../../assets/favicon.svg";
+import DevTag from "../ui/DevTag";
 
 const THEME_COLORS = { light: "#F5F1EC", dark: "#100F0F" };
 const EASE = [0.2, 0, 0, 1];
@@ -650,7 +651,7 @@ const verifyPoints = [
 ];
 
 const Verify = () => (
-  <section id="verify" className="scroll-mt-16 border-t border-line">
+  <section id="security" className="scroll-mt-16 border-t border-line">
     <div className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-16 sm:px-5 sm:py-24 lg:grid-cols-2 lg:gap-14">
       <Reveal from="left" className="order-2 lg:order-1">
         <div className="rounded-lg border border-line bg-surface p-5 sm:p-6">
@@ -749,7 +750,7 @@ const Ledger = () => (
 );
 
 const footerColumns = [
-  { title: "Product", links: ["Features", "Security", "Web app"] },
+  { title: "Product", links: ["Features", "Security"] },
   { title: "Legal", links: ["Privacy policy", "Terms of service"] },
 ];
 
@@ -768,7 +769,7 @@ const Footer = () => (
           <ul className="mt-4 space-y-2.5">
             {col.links.map((l) => (
               <li key={l}>
-                <a href="/" className="text-body text-fg-muted transition-colors hover:text-fg">
+                <a href={`#${l.toLowerCase().replace(/\s+/g, '-')}`} className="text-body text-fg-muted transition-colors hover:text-fg">
                   {l}
                 </a>
               </li>
@@ -778,13 +779,15 @@ const Footer = () => (
       ))}
     </div>
     <div className="border-t border-line">
-      <p className="mx-auto max-w-6xl px-4 py-6 text-body text-fg-subtle sm:px-5">
-        &copy; {new Date().getFullYear()} Eclipse Chat. All rights reserved.
-      </p>
+      <div className="mx-auto flex max-w-6xl flex-col items-center gap-4 px-4 py-6 text-center sm:flex-row sm:justify-between sm:px-5 sm:text-left">
+        <p className="text-body text-fg-subtle">
+          &copy; {new Date().getFullYear()} Eclipse Chat. All rights reserved.
+        </p>
+        <DevTag />
+      </div>
     </div>
   </footer>
 );
-
 
 
 const LandingPage = () => {

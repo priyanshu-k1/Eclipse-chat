@@ -1,6 +1,7 @@
 import { useEffect, useId } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
+import RedirectNotification from "../ui/RedirectNotification";
 
 const EASE = [0.22, 0.8, 0.28, 1];
 
@@ -112,6 +113,7 @@ const NotFound = () => {
           </motion.div>
         </div>
       </main>
+      <RedirectNotification />
     </div>
   );
 };

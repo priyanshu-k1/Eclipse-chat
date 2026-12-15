@@ -9,6 +9,7 @@ import NotFound from './components/pages/NotFound.jsx';
 import LoadingPage from './components/pages/LoadingPage.jsx';
 import DeviceGate from './components/pages/DeviceGate.jsx';
 
+
 function App() {
   return (
     <Router>

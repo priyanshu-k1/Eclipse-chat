@@ -314,7 +314,7 @@ const SignUp = () => {
       <main className="flex min-w-0 flex-col px-5 py-6 sm:px-8">
         <div className="flex items-center justify-between">
           <a
-            href="/intro"
+            href="/welcome"
             className="inline-flex items-center gap-1.5 rounded-md text-body text-fg-muted transition-colors hover:text-fg"
           >
             <ArrowLeft size={16} strokeWidth={1.5} />
