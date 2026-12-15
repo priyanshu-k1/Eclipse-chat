@@ -1,6 +1,7 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import React, { useState, useEffect, useRef } from 'react';
 import { Image as ImageIcon, ImageOff } from 'lucide-react';
+import ProtectedContent from './ProtectedContent';
 
 const LazyImageLoader = ({
   src,
@@ -72,19 +73,24 @@ const LazyImageLoader = ({
         </div>
       )}
       {visible && (
-        <img
-          key={attempt}
-          src={src}
-          alt={alt}
-          decoding="async"
-          onLoad={() => setResult({ key, value: 'loaded' })}
-          onError={() => setResult({ key, value: 'error' })}
-          onClick={onClick}
-          style={style}
-          className={`block transition-opacity duration-(--dur-base) ${imgClassName} ${
-            status === 'loaded' ? 'opacity-100' : 'opacity-0'
-          }`}
+        <ProtectedContent
+          children={
+            <img
+              key={attempt}
+              src={src}
+              alt={alt}
+              decoding="async"
+              onLoad={() => setResult({ key, value: 'loaded' })}
+              onError={() => setResult({ key, value: 'error' })}
+              onClick={onClick}
+              style={style}
+              className={`block transition-opacity duration-(--dur-base) ${imgClassName} ${
+                status === 'loaded' ? 'opacity-100' : 'opacity-0'
+              }`}
+            />
+          }
         />
+        
       )}
     </div>
   );
