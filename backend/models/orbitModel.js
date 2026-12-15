@@ -11,6 +11,10 @@ const orbitSchema = new mongoose.Schema({
         ref: 'User',
         required: true
     },
+    pairKey: {
+        type: String,
+        default: undefined
+    },
     status: {
         type: String,
         enum: ['pending', 'accepted', 'denied'],
@@ -25,8 +29,27 @@ const orbitSchema = new mongoose.Schema({
         default: null
     }
 }, { timestamps: true });
+
+orbitSchema.statics.buildPairKey = function (firstId, secondId) {
+    return [firstId.toString(), secondId.toString()].sort().join(':');
+};
+
+orbitSchema.pre('validate', function (next) {
+    if (this.senderId && this.receiverId) {
+        this.pairKey = this.constructor.buildPairKey(this.senderId, this.receiverId);
+    }
+    next();
+});
+
 orbitSchema.index(
-    { senderId: 1, receiverId: 1 },
-    { unique: true, partialFilterExpression: { status: { $in: ['pending', 'accepted'] } } }
+    { pairKey: 1 },
+    {
+        unique: true,
+        partialFilterExpression: {
+            pairKey: { $type: 'string' },
+            status: { $in: ['pending', 'accepted'] }
+        }
+    }
 );
+
 module.exports = mongoose.model('Orbit', orbitSchema);

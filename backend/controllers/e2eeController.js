@@ -8,11 +8,11 @@ const { getSocketIO } = require('../socket/socketHandler');
 const { isKey, isSig, verifyEd25519, devicePayload, bindPayload, allow } = require('../utils/e2eeCrypto');
 const { revokeDevices } = require('../utils/e2eeSessions');
 
-const MAX_LIVE_DEVICES = 5;          // active + pending
+const MAX_LIVE_DEVICES = 5;         
 const MAX_PENDING_DEVICES = 3;
-const MAX_ONE_TIME_KEYS = 100;       // per device
+const MAX_ONE_TIME_KEYS = 100;       
 const PENDING_TTL_MS = 30 * 60 * 1000;
-const MAX_BACKUP_CHARS = 32 * 1024;  // stays under express.json's default 100kb limit
+const MAX_BACKUP_CHARS = 32 * 1024; 
 
 const fail = (res, status, type, message, error) =>
   res.status(status).json({
@@ -43,9 +43,6 @@ const publicDevice = (d, currentDeviceId) => ({
 const bindToken = (req, deviceId) =>
   User.updateOne({ _id: req.user._id, 'tokens.token': req.token }, { $set: { 'tokens.$.deviceId': deviceId } });
 
-// POST /devices  { name, identityKey, signingKey }
-// Registers this session's device as PENDING. It cannot send or receive until
-// a root-key signature activates it (see approveDevice).
 const registerDevice = async (req, res) => {
   try {
     if (req.deviceId) return fail(res, 409, 'already_bound', 'This session is already bound to a device');
@@ -89,9 +86,7 @@ const registerDevice = async (req, res) => {
   }
 };
 
-// POST /devices/bind  { deviceId, proof }
-// Re-attaches an existing device to a fresh login. `proof` is the device's
-// Ed25519 signature over bindPayload(token), so knowing a deviceId is not enough.
+
 const bindDevice = async (req, res) => {
   try {
     if (req.deviceId) return fail(res, 409, 'already_bound', 'This session is already bound to a device');
@@ -121,7 +116,7 @@ const bindDevice = async (req, res) => {
   }
 };
 
-// GET /devices
+
 const listDevices = async (req, res) => {
   try {
     const devices = await Device.find({
@@ -139,12 +134,6 @@ const listDevices = async (req, res) => {
   }
 };
 
-// POST /devices/:deviceId/approve  { rootSignature, rootKey? }
-// Activates a pending device. The authority is the root-key signature, not the
-// caller's session, so a password alone can never activate a device.
-//  - Account already has a root key: signature is checked against it.
-//  - First device ever: `rootKey` (public) is pinned to the account (TOFU) and
-//    the device becomes primary.
 const approveDevice = async (req, res) => {
   try {
     const { rootSignature, rootKey } = req.body || {};
@@ -189,7 +178,6 @@ const approveDevice = async (req, res) => {
   }
 };
 
-// POST /devices/:deviceId/revoke   (active device required)
 const revokeDevice = async (req, res) => {
   try {
     const target = await Device.findOne({
@@ -214,7 +202,7 @@ const revokeDevice = async (req, res) => {
   }
 };
 
-// POST /keys  { oneTimeKeys: [{ keyId, key }], fallbackKey?: { keyId, key } }   (active device)
+
 const uploadKeys = async (req, res) => {
   try {
     const { oneTimeKeys = [], fallbackKey } = req.body || {};
@@ -262,7 +250,7 @@ const uploadKeys = async (req, res) => {
   }
 };
 
-// GET /keys/count   (active device) - lets the client top up when it runs low
+
 const keyCount = async (req, res) => {
   try {
     const count = await OneTimeKey.countDocuments({ deviceId: req.device.deviceId });
@@ -272,9 +260,7 @@ const keyCount = async (req, res) => {
   }
 };
 
-// GET /bundle/:eclipseId   (active device)
-// Everything a client needs to start sessions with every active device of a
-// user. Each call consumes one one-time key per device.
+
 const getBundle = async (req, res) => {
   try {
     if (!allow(`bundle:${req.user.id}:${req.params.eclipseId}`, 20, 10 * 60 * 1000)) {
@@ -316,8 +302,7 @@ const getBundle = async (req, res) => {
   }
 };
 
-// PUT /backup  { blob, version }   (active PRIMARY device)
-// The blob is the root key encrypted client-side with the recovery code.
+
 const putBackup = async (req, res) => {
   try {
     if (!req.device.isPrimary) return fail(res, 403, 'primary_required', 'Only the primary device can update the backup');
@@ -339,9 +324,7 @@ const putBackup = async (req, res) => {
   }
 };
 
-// GET /backup   (any authenticated session)
-// A brand-new device has to fetch this to recover, before it is approved. The
-// blob is useless without the high-entropy recovery code, but we still throttle.
+
 const getBackup = async (req, res) => {
   try {
     if (!allow(`backup:${req.user.id}`, 5, 10 * 60 * 1000)) {

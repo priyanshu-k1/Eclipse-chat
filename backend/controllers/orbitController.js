@@ -1,71 +1,76 @@
+const mongoose = require('mongoose');
 const Orbit = require('../models/orbitModel');
 const User = require('../models/userModel');
 const { getOrbitIdByUserId } = require('../utils/connectionUtils');
 
-// Send connection request
+const pairQuery = (firstId, secondId) => ({
+    $or: [
+        { senderId: firstId, receiverId: secondId },
+        { senderId: secondId, receiverId: firstId }
+    ]
+});
+
 const sendConnectionRequest = async (req, res) => {
     try {
         const senderId = req.user.id;
         const { receiverId } = req.body;
-        
+
         if (!receiverId) {
             return res.status(400).json({ message: 'Receiver ID is required' });
         }
-        
-        if (senderId === receiverId) {
+
+        if (!mongoose.Types.ObjectId.isValid(receiverId)) {
+            return res.status(400).json({ message: 'Invalid receiver ID' });
+        }
+
+        if (senderId === receiverId.toString()) {
             return res.status(400).json({ message: 'You cannot send a request to yourself' });
         }
-        
+
         const receiver = await User.findById(receiverId);
         if (!receiver) {
             return res.status(404).json({ message: 'User not found' });
         }
-        
-        // Check if users are already connected (accepted orbit exists)
+
         const existingConnection = await Orbit.findOne({
-            $or: [
-                { senderId, receiverId },
-                { senderId: receiverId, receiverId: senderId }
-            ],
+            ...pairQuery(senderId, receiverId),
             status: 'accepted'
         });
-        
+
         if (existingConnection) {
             return res.status(400).json({ message: 'Users are already connected' });
         }
-        
-        // Check if there's already a pending request from this sender to receiver
+
         const existingPendingRequest = await Orbit.findOne({
             senderId,
             receiverId,
             status: 'pending'
         });
-        
+
         if (existingPendingRequest) {
             return res.status(400).json({ message: 'Connection request already sent' });
         }
-        
-        // Check if there's a pending request from receiver to sender
+
         const reversePendingRequest = await Orbit.findOne({
             senderId: receiverId,
             receiverId: senderId,
             status: 'pending'
         });
-        
+
         if (reversePendingRequest) {
-            return res.status(400).json({ 
-                message: 'This user has already sent you a connection request. Please check your pending requests.' 
+            return res.status(400).json({
+                message: 'This user has already sent you a connection request. Please check your pending requests.'
             });
         }
-        
+
         const newOrbit = new Orbit({
             senderId,
             receiverId,
             status: 'pending'
         });
-        
+
         await newOrbit.save();
-        
+
         res.status(201).json({
             message: 'Connection request sent successfully',
             orbit: {
@@ -75,14 +80,17 @@ const sendConnectionRequest = async (req, res) => {
                 status: newOrbit.status
             }
         });
-        
     } catch (error) {
+        if (error.code === 11000) {
+            return res.status(409).json({
+                message: 'A connection or pending request already exists between you and this user. Please check your pending requests.'
+            });
+        }
         console.error('Error sending connection request:', error);
         res.status(500).json({ message: 'Error sending connection request', error: error.message });
     }
 };
 
-// Accept connection request
 const acceptConnectionRequest = async (req, res) => {
     try {
         const userId = req.user.id;
@@ -97,33 +105,55 @@ const acceptConnectionRequest = async (req, res) => {
         if (orbit.status !== 'pending') {
             return res.status(400).json({ message: 'Connection request is no longer pending' });
         }
-        orbit.status = 'accepted';
-        await orbit.save();
+
+        const acceptedOrbit = await Orbit.findOneAndUpdate(
+            { _id: orbit._id, receiverId: userId, status: 'pending' },
+            {
+                $set: {
+                    status: 'accepted',
+                    pairKey: Orbit.buildPairKey(orbit.senderId, orbit.receiverId)
+                }
+            },
+            { new: true }
+        );
+
+        if (!acceptedOrbit) {
+            return res.status(400).json({ message: 'Connection request is no longer pending' });
+        }
+
+        await Orbit.deleteMany({
+            _id: { $ne: acceptedOrbit._id },
+            status: 'pending',
+            ...pairQuery(acceptedOrbit.senderId, acceptedOrbit.receiverId)
+        });
+
         await User.findByIdAndUpdate(
-            orbit.senderId,
-            { $addToSet: { friends: orbit.receiverId } }
+            acceptedOrbit.senderId,
+            { $addToSet: { friends: acceptedOrbit.receiverId } }
         );
         await User.findByIdAndUpdate(
-            orbit.receiverId,
-            { $addToSet: { friends: orbit.senderId } }
+            acceptedOrbit.receiverId,
+            { $addToSet: { friends: acceptedOrbit.senderId } }
         );
 
         res.status(200).json({
             message: 'Connection request accepted successfully',
             orbit: {
-                id: orbit._id,
-                senderId: orbit.senderId,
-                receiverId: orbit.receiverId,
-                status: orbit.status
+                id: acceptedOrbit._id,
+                senderId: acceptedOrbit.senderId,
+                receiverId: acceptedOrbit.receiverId,
+                status: acceptedOrbit.status
             }
         });
     } catch (error) {
+        if (error.code === 11000) {
+            return res.status(409).json({ message: 'Users are already connected' });
+        }
         console.error('Error accepting connection request:', error);
         res.status(500).json({ message: 'Error accepting connection request', error: error.message });
     }
 };
 
-// Deny connection request
 const denyConnectionRequest = async (req, res) => {
     try {
         const userId = req.user.id;
@@ -138,17 +168,24 @@ const denyConnectionRequest = async (req, res) => {
         if (orbit.status !== 'pending') {
             return res.status(400).json({ message: 'Connection request is no longer pending' });
         }
-        orbit.status = 'denied';
-        orbit.deniedAt = new Date();
-        await orbit.save();
+
+        const deniedOrbit = await Orbit.findOneAndUpdate(
+            { _id: orbit._id, receiverId: userId, status: 'pending' },
+            { $set: { status: 'denied', deniedAt: new Date() } },
+            { new: true }
+        );
+
+        if (!deniedOrbit) {
+            return res.status(400).json({ message: 'Connection request is no longer pending' });
+        }
 
         res.status(200).json({
             message: 'Connection request denied successfully',
             orbit: {
-                id: orbit._id,
-                senderId: orbit.senderId,
-                receiverId: orbit.receiverId,
-                status: orbit.status
+                id: deniedOrbit._id,
+                senderId: deniedOrbit.senderId,
+                receiverId: deniedOrbit.receiverId,
+                status: deniedOrbit.status
             }
         });
     } catch (error) {
@@ -157,7 +194,6 @@ const denyConnectionRequest = async (req, res) => {
     }
 };
 
-// Get user's orbits (connections)
 const getUserOrbits = async (req, res) => {
     try {
         const userId = req.user.id;
@@ -169,14 +205,28 @@ const getUserOrbits = async (req, res) => {
             ],
             status: 'accepted'
         })
-        .populate('senderId', 'username displayName avatar eclipseId')
-        .populate('receiverId', 'username displayName avatar eclipseId');
-        const formattedOrbits = orbits.map(orbit => {
-            const otherUser = orbit.senderId._id.toString() === userId 
-                ? orbit.receiverId 
+            .sort({ createdAt: 1 })
+            .populate('senderId', 'username displayName avatar eclipseId')
+            .populate('receiverId', 'username displayName avatar eclipseId');
+
+        const uniqueConnections = new Map();
+
+        orbits.forEach(orbit => {
+            if (!orbit.senderId || !orbit.receiverId) {
+                return;
+            }
+
+            const otherUser = orbit.senderId._id.toString() === userId
+                ? orbit.receiverId
                 : orbit.senderId;
-            
-            return {
+
+            const otherUserId = otherUser._id.toString();
+
+            if (uniqueConnections.has(otherUserId)) {
+                return;
+            }
+
+            uniqueConnections.set(otherUserId, {
                 id: orbit._id,
                 user: {
                     id: otherUser._id,
@@ -187,18 +237,19 @@ const getUserOrbits = async (req, res) => {
                 },
                 messageCount: orbit.messageCount,
                 createdAt: orbit.createdAt
-            };
+            });
         });
 
         res.status(200).json({
             message: 'Orbits retrieved successfully',
-            orbits: formattedOrbits
+            orbits: Array.from(uniqueConnections.values())
         });
     } catch (error) {
         console.error('Error getting user orbits:', error);
         res.status(500).json({ message: 'Error getting user orbits', error: error.message });
     }
 };
+
 const cancelConnectionRequest = async (req, res) => {
     try {
         const userId = req.user.id;
@@ -213,7 +264,8 @@ const cancelConnectionRequest = async (req, res) => {
         if (orbit.status !== 'pending') {
             return res.status(400).json({ message: 'Connection request is no longer pending' });
         }
-        await Orbit.findByIdAndDelete(orbitId);
+
+        await Orbit.findOneAndDelete({ _id: orbit._id, senderId: userId, status: 'pending' });
 
         res.status(200).json({
             message: 'Connection request cancelled successfully'
@@ -224,7 +276,6 @@ const cancelConnectionRequest = async (req, res) => {
     }
 };
 
-// Check relationship status between current user and another user
 const checkRelationshipStatus = async (req, res) => {
     try {
         const userId = req.user.id;
@@ -233,31 +284,31 @@ const checkRelationshipStatus = async (req, res) => {
         if (userId === otherUserId) {
             return res.status(400).json({ message: 'Cannot check relationship with yourself' });
         }
+
         const currentUser = await User.findById(userId);
         if (currentUser.friends.includes(otherUserId)) {
             return res.status(200).json({ status: 'friends' });
         }
+
         const existingOrbit = await Orbit.findOne({
-            $or: [
-                { senderId: userId, receiverId: otherUserId },
-                { senderId: otherUserId, receiverId: userId }
-            ],
+            ...pairQuery(userId, otherUserId),
             status: 'pending'
         });
 
         if (existingOrbit) {
             if (existingOrbit.senderId.toString() === userId) {
                 return res.status(200).json({ status: 'pending_sent' });
-            } else {
-                return res.status(200).json({ status: 'pending_received' });
             }
+            return res.status(200).json({ status: 'pending_received' });
         }
+
         return res.status(200).json({ status: 'none' });
     } catch (error) {
         console.error('Error checking relationship status:', error);
         res.status(500).json({ message: 'Error checking relationship status', error: error.message });
     }
 };
+
 const getDeniedList = async (req, res) => {
     try {
         const userId = req.user.id;
@@ -266,14 +317,16 @@ const getDeniedList = async (req, res) => {
             status: 'denied'
         }).populate('receiverId', 'username displayName avatar eclipseId');
 
-        const deniedUsers = deniedOrbits.map(orbit => ({
-            id: orbit.receiverId._id,
-            username: orbit.receiverId.username,
-            displayName: orbit.receiverId.displayName,
-            avatar: orbit.receiverId.avatar,
-            eclipseId: orbit.receiverId.eclipseId,
-            deniedAt: orbit.deniedAt || orbit.updatedAt
-        }));
+        const deniedUsers = deniedOrbits
+            .filter(orbit => orbit.receiverId)
+            .map(orbit => ({
+                id: orbit.receiverId._id,
+                username: orbit.receiverId.username,
+                displayName: orbit.receiverId.displayName,
+                avatar: orbit.receiverId.avatar,
+                eclipseId: orbit.receiverId.eclipseId,
+                deniedAt: orbit.deniedAt || orbit.updatedAt
+            }));
 
         res.status(200).json({
             message: 'Denied users retrieved successfully',
@@ -284,30 +337,35 @@ const getDeniedList = async (req, res) => {
         res.status(500).json({ message: 'Error getting denied users', error: error.message });
     }
 };
+
 const removeConnection = async (req, res) => {
-  try {
-    const userId = req.user.id;
-    const otherUserId = req.params.connectionId;
-    console.log("Removing connection between:", userId, "and", otherUserId);
+    try {
+        const userId = req.user.id;
+        const otherUserId = req.params.connectionId;
 
-    const orbitId = await getOrbitIdByUserId(userId, otherUserId);
-    console.log("Found orbit ID:", orbitId);
+        const orbitId = await getOrbitIdByUserId(userId, otherUserId);
 
-    if (!orbitId) {
-      return res.status(404).json({ message: "Connection not found" });
+        if (!orbitId) {
+            return res.status(404).json({ message: 'Connection not found' });
+        }
+
+        await User.findByIdAndUpdate(userId, { $pull: { friends: otherUserId } });
+        await User.findByIdAndUpdate(otherUserId, { $pull: { friends: userId } });
+        await Orbit.deleteMany({
+            ...pairQuery(userId, otherUserId),
+            status: 'accepted'
+        });
+
+        res.status(200).json({
+            message: 'Connection removed successfully',
+            removedConnectionId: orbitId
+        });
+    } catch (error) {
+        console.error('Error removing connection:', error);
+        res.status(500).json({ message: 'Error removing connection', error: error.message });
     }
-    await User.findByIdAndUpdate(userId, { $pull: { friends: otherUserId } });
-    await User.findByIdAndUpdate(otherUserId, { $pull: { friends: userId } });
-    await Orbit.findByIdAndDelete(orbitId);
-    res.status(200).json({
-      message: "Connection removed successfully",
-      removedConnectionId: orbitId
-    });
-  } catch (error) {
-    console.error("Error removing connection:", error);
-    res.status(500).json({ message: "Error removing connection", error: error.message });
-  }
 };
+
 module.exports = {
     sendConnectionRequest,
     acceptConnectionRequest,

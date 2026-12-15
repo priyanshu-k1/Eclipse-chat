@@ -137,6 +137,8 @@ const Chats = () => {
   const [connectionsError, setConnectionsError] = useState(false);
   const searchRef = useRef(null);
   const dialogRef = useRef(null);
+  const chatEntryRef = useRef(false);
+  const hasChat = Boolean(selectedUser);
 
   const fetchReadStatus = useCallback(async () => {
     try {
@@ -250,6 +252,29 @@ const Chats = () => {
     if (removing) dialogRef.current?.showModal();
     else dialogRef.current?.close();
   }, [removing]);
+
+  useEffect(() => {
+    if (hasChat) {
+      if (chatEntryRef.current) return;
+      if (!window.matchMedia("(max-width: 767px)").matches) return;
+      window.history.pushState({ ...window.history.state, eclipseChat: true }, "");
+      chatEntryRef.current = true;
+    } else if (chatEntryRef.current) {
+      chatEntryRef.current = false;
+      window.history.back();
+    }
+  }, [hasChat]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      if (!chatEntryRef.current) return;
+      chatEntryRef.current = false;
+      setSelectedUser(null);
+      fetchConversations();
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [fetchConversations]);
 
   const isUnread = useCallback(
     ({ id, lastMessage }) =>
