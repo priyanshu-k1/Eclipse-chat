@@ -18,6 +18,13 @@ const POLL_INTERVAL_MS = 5000;
 const LEGACY_MESSAGE_EVENTS = ['new_message', 'message_received'];
 const PERMISSION_EVENTS = ['download_permission_request', 'download_permission_response'];
 const GROUP_GAP_MS = 5 * 60 * 1000;
+const HISTORY_KEY = 'eclipseMessageArea';
+
+const isMobileViewport = () => window.matchMedia('(max-width: 767.98px)').matches;
+
+const pushChatHistoryEntry = () => {
+  window.history.pushState({ ...window.history.state, [HISTORY_KEY]: true }, '');
+};
 
 const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
 
@@ -170,6 +177,15 @@ const getStatusText = (status) => {
   }
 };
 
+const createOptimisticMessage = (content, sender, recipient) => ({
+  id: `temp-${Date.now()}`,
+  content,
+  timestamp: new Date().toISOString(),
+  sender,
+  recipient,
+  isOptimistic: true,
+});
+
 const mergeMessages = (prev, incoming) => {
   const pending = prev.filter((m) => m.isOptimistic);
   const next = pending.length ? [...incoming, ...pending] : incoming;
@@ -225,9 +241,10 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
   const typingTimerRef = useRef(null);
   const isTypingRef = useRef(false);
   const handlersRef = useRef({});
+  const historyEntryRef = useRef(false);
 
   const selectedId = selectedUser?.eclipseId;
-  const selectedUserId = selectedUser?.id;
+  const selectedUserId = selectedUser?.id || selectedUser?._id;
   const currentId = currentUser?.eclipseId;
   const currentName = currentUser?.displayName || currentUser?.username;
   const device = useDevice();
@@ -350,6 +367,13 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
       fetchConversation,
       setupMessageExpirationTimeout,
       onMessageReceived,
+      onBack,
+      panelOpen,
+      closePanel,
+      isFileUploadOpen,
+      closeFileUpload: () => setFileUploadOpen(false),
+      isEmojiOpen,
+      closeEmoji: () => setEmojiOpen(false),
     };
   });
 
@@ -368,11 +392,13 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
   );
 
   useEffect(() => {
+    setRelationshipStatus(null);
+    setShowAddFriendPopup(false);
+    setIsCheckingRelationship(false);
+
     if (!selectedUserId || !currentId) return;
     let cancelled = false;
 
-    setRelationshipStatus(null);
-    setShowAddFriendPopup(false);
     setIsCheckingRelationship(true);
 
     (async () => {
@@ -418,6 +444,44 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [selectedId, onBack]);
+
+  useEffect(() => {
+    if (selectedId) {
+      if (isMobileViewport() && !historyEntryRef.current) {
+        pushChatHistoryEntry();
+        historyEntryRef.current = true;
+      }
+    } else if (historyEntryRef.current) {
+      historyEntryRef.current = false;
+      window.history.back();
+    }
+  }, [selectedId]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      if (!historyEntryRef.current) return;
+      const handlers = handlersRef.current;
+      if (handlers.panelOpen) {
+        handlers.closePanel();
+        pushChatHistoryEntry();
+        return;
+      }
+      if (handlers.isFileUploadOpen) {
+        handlers.closeFileUpload();
+        pushChatHistoryEntry();
+        return;
+      }
+      if (handlers.isEmojiOpen) {
+        handlers.closeEmoji();
+        pushChatHistoryEntry();
+        return;
+      }
+      historyEntryRef.current = false;
+      handlers.onBack();
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   useEffect(() => {
     if (!currentId) return;
@@ -650,7 +714,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
       const res = await fetch(`${API}/orbits/request`, {
         method: 'POST',
         headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ receiverId: selectedUser.id }),
+        body: JSON.stringify({ receiverId: selectedUserId }),
       });
       const data = await res.json();
 
@@ -755,14 +819,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
 
     setIsSending(true);
     const messageToSend = replaceShortcodes(message.trim());
-    const optimisticMessage = {
-      id: `temp-${Date.now()}`,
-      content: messageToSend,
-      timestamp: new Date().toISOString(),
-      sender: currentUser,
-      recipient: selectedUser,
-      isOptimistic: true,
-    };
+    const optimisticMessage = createOptimisticMessage(messageToSend, currentUser, selectedUser);
 
     stickToBottomRef.current = true;
     setMessages((prev) => [...prev, optimisticMessage]);
@@ -1013,7 +1070,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
         <div className="tooltip tooltip-bottom" data-tip="Close conversation">
           <button
             type="button"
-            className="btn btn-ghost btn-square btn-sm"
+            className="text-fg-muted hover:text-accent focus-visible:text-fg rounded-full p-1 transition-colors"
             onClick={onBack}
             aria-label="Close conversation"
           >

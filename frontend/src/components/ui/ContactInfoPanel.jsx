@@ -321,7 +321,7 @@ const ContactInfoPanel = ({ user, session, statusText, statusDotClass, savedCoun
                   <Row
                     icon={Laptop}
                     title="Devices"
-                    desc={`${name}: ${data.devices.theirs} \u00b7 You: ${data.devices.yours}`}
+                    desc={`${name}: ${data.devices.theirs}`}
                   />
                   {trust?.firstSeenAt && (
                     <Row icon={Lock} title="Encryption started" desc={formatDate(trust.firstSeenAt)} />
