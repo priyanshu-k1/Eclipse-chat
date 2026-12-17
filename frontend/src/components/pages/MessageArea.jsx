@@ -1,7 +1,7 @@
 /* eslint-disable react-hooks/set-state-in-effect */
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, useLayoutEffect } from 'react';
 import { io } from 'socket.io-client';
-import { ArrowUp, ChevronLeft, Lock, MessageSquare, Paperclip, ShieldCheck, TriangleAlert, X } from 'lucide-react';
+import { Send, ChevronLeft, Lock, MessageSquare, Paperclip, ShieldCheck, Smile, TriangleAlert, X } from 'lucide-react';
 
 import MessageBubble from '../ui/MessageBubble.jsx';
 import NotificationModal from '../ui/NotificationModal.jsx';
@@ -10,6 +10,8 @@ import FileUpload from '../ui/FileUpload.jsx';
 import ContactInfoPanel from '../ui/ContactInfoPanel.jsx';
 import { MessageError, identityManager, messageManager, useDevice } from '../../crypto/index.js';
 import ProtectedContent from '../ui/ProtectedContent.jsx';
+import EmojiTray from '../ui/EmojiTray.jsx';
+import { convertTypedShortcode, findShortcodeQuery, replaceShortcodes, searchEmojis } from '../../utils/emoji.js';
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001';
 const API = `${API_URL}/api`;
 const POLL_INTERVAL_MS = 5000;
@@ -207,7 +209,12 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
     type: 'info',
   });
 
+  const [isEmojiOpen, setEmojiOpen] = useState(false);
+  const [shortcode, setShortcode] = useState(null);
+  const [activeSuggestion, setActiveSuggestion] = useState(0);
+
   const messagesContainerRef = useRef(null);
+  const caretRef = useRef(null);
   const textareaRef = useRef(null);
   const messageExpirationTimeoutsRef = useRef(new Map());
   const stickToBottomRef = useRef(true);
@@ -231,6 +238,23 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
   const closePanel = useCallback(() => setPanelFor(null), []);
   const userStatus = (selectedId && presence[selectedId]) || 'offline';
   const onlineUsers = useMemo(() => Object.keys(presence), [presence]);
+  const suggestions = useMemo(() => (shortcode ? searchEmojis(shortcode.query, 6) : []), [shortcode]);
+
+  useEffect(() => {
+    setEmojiOpen(false);
+    setShortcode(null);
+  }, [selectedId]);
+
+  useLayoutEffect(() => {
+    if (caretRef.current === null) return;
+    textareaRef.current?.setSelectionRange(caretRef.current, caretRef.current);
+    caretRef.current = null;
+  }, [message]);
+
+  const closeEmojiTray = useCallback((restoreFocus) => {
+    setEmojiOpen(false);
+    if (restoreFocus) textareaRef.current?.focus();
+  }, []);
 
   useEffect(() => {
     if (!selectedId) return undefined;
@@ -730,7 +754,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
     }
 
     setIsSending(true);
-    const messageToSend = message.trim();
+    const messageToSend = replaceShortcodes(message.trim());
     const optimisticMessage = {
       id: `temp-${Date.now()}`,
       content: messageToSend,
@@ -743,6 +767,8 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
     stickToBottomRef.current = true;
     setMessages((prev) => [...prev, optimisticMessage]);
     setMessage('');
+    setShortcode(null);
+    setEmojiOpen(false);
     stopTyping();
 
     try {
@@ -775,16 +801,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
     }
   };
 
-  const handleKeyDown = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      e.stopPropagation();
-      handleSendMessage(e);
-    }
-  };
-
-  const handleInputChange = (e) => {
-    setMessage(e.target.value);
+  const notifyTyping = () => {
     if (!socket || !selectedId) return;
 
     socket.emit('user_activity');
@@ -799,6 +816,76 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
       isTypingRef.current = false;
       socket.emit('typing_stop', { recipientEclipseId: selectedId });
     }, 1000);
+  };
+
+  const syncShortcode = (value, caret) => {
+    const next = findShortcodeQuery(value, caret);
+    if (next?.query !== shortcode?.query || next?.start !== shortcode?.start) setActiveSuggestion(0);
+    setShortcode(next);
+  };
+
+  const replaceRange = (start, end, text) => {
+    caretRef.current = start + text.length;
+    setMessage(message.slice(0, start) + text + message.slice(end));
+    setShortcode(null);
+    notifyTyping();
+  };
+
+  const insertEmoji = (char) => {
+    const el = textareaRef.current;
+    replaceRange(el?.selectionStart ?? message.length, el?.selectionEnd ?? message.length, char);
+  };
+
+  const applySuggestion = (suggestion) => {
+    if (!shortcode || !suggestion) return;
+    replaceRange(shortcode.start, shortcode.end, suggestion.char);
+    textareaRef.current?.focus();
+  };
+
+  const handleKeyDown = (e) => {
+    if (e.nativeEvent.isComposing) return;
+
+    if (suggestions.length) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const step = e.key === 'ArrowDown' ? 1 : -1;
+        setActiveSuggestion((index) => (index + step + suggestions.length) % suggestions.length);
+        return;
+      }
+      if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
+        e.preventDefault();
+        applySuggestion(suggestions[activeSuggestion]);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setShortcode(null);
+        return;
+      }
+    }
+
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      handleSendMessage(e);
+    }
+  };
+
+  const handleInputChange = (e) => {
+    const { value, selectionStart } = e.target;
+    const converted = value.length > message.length ? convertTypedShortcode(value, selectionStart) : null;
+
+    if (converted) {
+      caretRef.current = converted.caret;
+      setMessage(converted.value);
+      setShortcode(null);
+    } else {
+      setMessage(value);
+      syncShortcode(value, selectionStart);
+    }
+
+    notifyTyping();
   };
 
   const timeline = useMemo(() => {
@@ -1007,37 +1094,91 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
       )}
 
       <div className="composer-wrap shrink-0">
-        <form onSubmit={handleSendMessage} className="composer">
-          <div className="tooltip tooltip-top" data-tip="Attach file">
-            <button
-              className="btn btn-ghost btn-square btn-sm"
-              type="button"
-              onClick={() => setFileUploadOpen(true)}
-              aria-label="Attach file"
+        <div className="relative mx-auto w-full max-w-190">
+          {isEmojiOpen && <EmojiTray onSelect={insertEmoji} onClose={closeEmojiTray} />}
+
+          {suggestions.length > 0 && (
+            <ul
+              id="emoji-suggestions"
+              role="listbox"
+              aria-label="Emoji suggestions"
+              className="menu anim-menu absolute bottom-full left-0 z-30 mb-2 w-64 max-w-full flex-nowrap"
             >
-              <Paperclip size={18} strokeWidth={1.5} aria-hidden="true" />
-            </button>
-          </div>
-          <textarea
-            ref={textareaRef}
-            value={message}
-            onChange={handleInputChange}
-            onKeyDown={handleKeyDown}
-            placeholder={placeholder}
-            aria-label={`Message ${selectedUser.displayName}`}
-            className="textarea textarea-ghost composer-field text-message h-9 min-h-9 flex-1 rounded-md px-2 py-1.5 leading-6 focus:outline-none focus:bg-transparent"
-            rows="1"
-          />
-          <div className="tooltip tooltip-top" data-tip="Send message">
-            <button
-              type="submit"
-              className={`btn btn-square btn-sm ${canSend ? 'btn-primary' : 'btn-ghost text-fg-subtle'}`}
-              aria-label="Send message"
-            >
-              <ArrowUp size={18} strokeWidth={1.5} aria-hidden="true" />
-            </button>
-          </div>
-        </form>
+              {suggestions.map((suggestion, index) => (
+                <li
+                  key={suggestion.char}
+                  id={`emoji-suggestion-${index}`}
+                  role="option"
+                  aria-selected={index === activeSuggestion}
+                >
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    className={`menu-item ${index === activeSuggestion ? 'bg-selected' : ''}`}
+                    onPointerDown={(e) => e.preventDefault()}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => applySuggestion(suggestion)}
+                  >
+                    <span className="text-lg leading-none" aria-hidden="true">{suggestion.char}</span>
+                    <span className="truncate">:{suggestion.name}:</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <form onSubmit={handleSendMessage} className="composer">
+            <div className="tooltip tooltip-top" data-tip="Attach file">
+              <button
+                className="btn btn-ghost btn-square btn-sm"
+                type="button"
+                onClick={() => setFileUploadOpen(true)}
+                aria-label="Attach file"
+              >
+                <Paperclip size={18} strokeWidth={1.5} aria-hidden="true" />
+              </button>
+            </div>
+            <textarea
+              ref={textareaRef}
+              value={message}
+              onChange={handleInputChange}
+              onKeyDown={handleKeyDown}
+              onSelect={(e) => syncShortcode(e.target.value, e.target.selectionStart)}
+              onBlur={() => setShortcode(null)}
+              aria-autocomplete="list"
+              aria-controls={suggestions.length ? 'emoji-suggestions' : undefined}
+              aria-activedescendant={suggestions.length ? `emoji-suggestion-${activeSuggestion}` : undefined}
+              placeholder={placeholder}
+              aria-label={`Message ${selectedUser.displayName}`}
+              className="textarea textarea-ghost composer-field text-message h-9 min-h-9 flex-1 rounded-md px-2 py-1.5 leading-6 focus:outline-none focus:bg-transparent"
+              rows="1"
+            />
+            <div className="tooltip tooltip-top" data-tip="Emoji">
+              <button
+                type="button"
+                data-emoji-toggle
+                className={`btn btn-ghost btn-square btn-sm ${isEmojiOpen ? 'bg-selected text-fg' : ''}`}
+                onClick={() => {
+                  setShortcode(null);
+                  setEmojiOpen((open) => !open);
+                }}
+                aria-label="Emoji"
+                aria-haspopup="dialog"
+                aria-expanded={isEmojiOpen}
+              >
+                <Smile size={18} strokeWidth={1.5} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="tooltip tooltip-top" data-tip="Send message">
+              <button
+                type="submit"
+                className={`btn  btn-sm ${canSend ? 'btn-primary' : 'btn-ghost text-fg-subtle'}`}
+                aria-label="Send message">
+                <Send size={18} strokeWidth={1.5} aria-hidden="true" />
+              </button>
+            </div>
+          </form>
+        </div>
       </div>
 
       <FileUpload
