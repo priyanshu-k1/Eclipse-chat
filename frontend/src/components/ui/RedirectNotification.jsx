@@ -27,7 +27,7 @@ export default function RedirectNotification() {
 
   return (
     <div
-      className={`fixed z-50 top-[calc(1rem+env(safe-area-inset-top,0px))] right-4 flex w-[calc(100%-2rem)] max-w-sm items-center gap-3 rounded-full border border-line bg-elevated py-1.5 pr-1.5 pl-4 shadow-menu transition-[translate,opacity] duration-[260ms] ease-enter motion-reduce:translate-x-0 ${
+      className={`fixed z-50 top-[calc(1rem+env(safe-area-inset-top,0px))] right-4 flex w-[calc(100%-2rem)] max-w-sm items-center gap-3 rounded-full border border-line bg-elevated py-1.5 pr-1.5 pl-4 shadow-menu transition-[translate,opacity] duration-260 ease-enter motion-reduce:translate-x-0 ${
         shown ? "translate-x-0 opacity-100" : "translate-x-[calc(100%+1rem)] opacity-0"
       }`}
     >
@@ -45,7 +45,7 @@ export default function RedirectNotification() {
             cy="9"
             r="8"
             fill="black"
-            className="transition-all duration-[260ms] ease-enter motion-reduce:transition-none"
+            className="transition-all duration-260 ease-enter motion-reduce:transition-none"
           />
         </mask>
         <circle cx="11.5" cy="12.5" r="9" fill="currentColor" mask={`url(#${maskId})`} />
@@ -62,7 +62,7 @@ export default function RedirectNotification() {
       <button
         type="button"
         onClick={() => navigate("/welcome", { replace: true })}
-        className="h-9 shrink-0 cursor-pointer rounded-full bg-selected px-4 text-label text-fg transition-colors duration-[120ms] hover:text-accent-text pointer-coarse:h-11"
+        className="h-9 shrink-0 cursor-pointer rounded-full bg-selected px-4 text-label text-fg transition-colors duration-120 hover:text-accent-text pointer-coarse:h-11"
       >
         Go now
       </button>

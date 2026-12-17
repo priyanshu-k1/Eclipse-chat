@@ -1,25 +1,10 @@
-// Encoding helpers, recovery code, safety code and backup encryption.
-// Everything here is pure (no storage, no network) so it can run in the
-// worker, on the main thread, or under Node tests.
-
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
-/* ------------------------------------------------------------------ */
-/* Protocol strings. These MUST stay byte-for-byte identical to        */
-/* backend/utils/e2eeCrypto.js.                                        */
-/* ------------------------------------------------------------------ */
-
-// The account root key signs this over a device's public keys.
 export const devicePayload = (userId, deviceId, identityKey, signingKey) =>
   `eclipse-device-v1|${userId}|${deviceId}|${identityKey}|${signingKey}`;
 
-// A device signs this (with its own signing key) to re-attach to a new login.
 export const bindPayload = (token) => `eclipse-bind-v1|${token}`;
-
-/* ------------------------------------------------------------------ */
-/* base64 (standard alphabet, no padding: the same format Olm uses)   */
-/* ------------------------------------------------------------------ */
 
 export const bytesToB64 = (bytes) => {
   let binary = '';
@@ -35,12 +20,6 @@ export const b64ToBytes = (b64) => {
 };
 
 export const randomBytes = (length) => crypto.getRandomValues(new Uint8Array(length));
-
-/* ------------------------------------------------------------------ */
-/* Recovery code: 160 random bits as Crockford base32, e.g.            */
-/* 7QK2-M9XD-...  (8 groups of 4). High entropy, so no slow KDF is     */
-/* needed to protect the backup against guessing.                      */
-/* ------------------------------------------------------------------ */
 
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const CODE_BYTES = 20;
@@ -80,8 +59,6 @@ const decodeBase32 = (text) => {
 export const generateRecoveryCode = () =>
   encodeBase32(randomBytes(CODE_BYTES)).match(/.{4}/g).join('-');
 
-// Accepts what people actually type: any case, spaces or dashes, and the
-// look-alike letters Crockford base32 treats as equal (O=0, I/L=1).
 export const parseRecoveryCode = (input) => {
   const clean = String(input || '')
     .toUpperCase()
@@ -92,24 +69,15 @@ export const parseRecoveryCode = (input) => {
   return decodeBase32(clean);
 };
 
-/* ------------------------------------------------------------------ */
-/* Safety code: what the user compares on two screens when linking a   */
-/* device. 20 digits (~66 bits) derived from the device's public keys, */
-/* so a server that swaps keys cannot make the two screens agree.      */
-/* ------------------------------------------------------------------ */
-
-export const safetyCode = async (userId, deviceId, identityKey, signingKey) => {
-  const input = textEncoder.encode(`eclipse-sas-v1|${devicePayload(userId, deviceId, identityKey, signingKey)}`);
+export const safetyCode = async (userId, deviceId, identityKey, signingKey, rootKey) => {
+  const input = textEncoder.encode(
+    `eclipse-sas-v2|${devicePayload(userId, deviceId, identityKey, signingKey)}|${rootKey || ''}`
+  );
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', input));
   let n = 0n;
   for (let i = 0; i < 9; i += 1) n = (n << 8n) | BigInt(digest[i]);
   return (n % 10n ** 20n).toString().padStart(20, '0').match(/.{4}/g).join(' ');
 };
-
-/* ------------------------------------------------------------------ */
-/* Backup blob: root-key pickle encrypted under the recovery code.     */
-/* Layout: version(1) | salt(16) | iv(12) | AES-GCM ciphertext         */
-/* ------------------------------------------------------------------ */
 
 const BACKUP_VERSION = 1;
 const BACKUP_AAD = textEncoder.encode('eclipse-backup-v1');
@@ -140,8 +108,6 @@ export const encryptBackup = async (codeBytes, plaintext) => {
   return bytesToB64(out);
 };
 
-// Throws Error('wrong_code') for a bad code OR a damaged blob: AES-GCM cannot
-// tell the two apart, and the user's next step is the same either way.
 export const decryptBackup = async (codeBytes, blobB64) => {
   try {
     const blob = b64ToBytes(blobB64);
@@ -156,4 +122,42 @@ export const decryptBackup = async (codeBytes, blobB64) => {
   } catch {
     throw new Error('wrong_code');
   }
+};
+
+export const verifyEd25519 = async (publicKeyB64, message, signatureB64) => {
+  try {
+    const key = await crypto.subtle.importKey('raw', b64ToBytes(publicKeyB64), { name: 'Ed25519' }, false, ['verify']);
+    return await crypto.subtle.verify({ name: 'Ed25519' }, key, b64ToBytes(signatureB64), textEncoder.encode(message));
+  } catch {
+    return false;
+  }
+};
+
+const SAFETY_ITERATIONS = 5200;
+
+const concatBytes = (a, b) => {
+  const out = new Uint8Array(a.length + b.length);
+  out.set(a, 0);
+  out.set(b, a.length);
+  return out;
+};
+
+const keyFingerprint = async (userId, rootKey) => {
+  const input = textEncoder.encode(`eclipse-safety-v1|${userId}|${rootKey}`);
+  let hash = input;
+  for (let i = 0; i < SAFETY_ITERATIONS; i += 1) {
+    hash = new Uint8Array(await crypto.subtle.digest('SHA-512', concatBytes(hash, input)));
+  }
+  let digits = '';
+  for (let chunk = 0; chunk < 6; chunk += 1) {
+    let n = 0n;
+    for (let i = 0; i < 5; i += 1) n = (n << 8n) | BigInt(hash[chunk * 5 + i]);
+    digits += (n % 100000n).toString().padStart(5, '0');
+  }
+  return digits;
+};
+
+export const safetyNumber = async (selfUserId, selfRootKey, peerUserId, peerRootKey) => {
+  const parts = await Promise.all([keyFingerprint(selfUserId, selfRootKey), keyFingerprint(peerUserId, peerRootKey)]);
+  return parts.sort().join('').match(/.{5}/g).join(' ');
 };

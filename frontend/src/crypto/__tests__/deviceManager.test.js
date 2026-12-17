@@ -7,7 +7,6 @@ import { safetyCode } from '../encoding.js';
 
 const U = '64b0c0ffee0000000000abcd';
 
-// Runs the whole "brand new account" journey on one browser.
 const setUpFirstDevice = async (server, browser = newBrowser(server, 'Chrome on Windows')) => {
   const token = makeToken(U);
   const ctx = await browser.manager.ensureDevice(token);
@@ -154,7 +153,7 @@ test('recovery: no backup, or a backup for an older root key', async () => {
   const server = new FakeServer();
   const phone = newBrowser(server, 'phone');
   const token = makeToken(U);
-  server.user(U).rootKey = 'x'.repeat(43); // account has a root key but no backup
+  server.user(U).rootKey = 'x'.repeat(43);
   const waiting = await phone.manager.ensureDevice(token);
   await assert.rejects(phone.manager.recoverWithCode(token, waiting, 'AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA'),
     (e) => e.type === 'no_backup');
@@ -185,7 +184,7 @@ test('pending device that disappears is reported', async () => {
   const phone = newBrowser(server, 'phone');
   const token = makeToken(U);
   const waiting = await phone.manager.ensureDevice(token);
-  server.user(U).devices = server.user(U).devices.filter((d) => d.deviceId !== waiting.deviceId); // TTL expiry
+  server.user(U).devices = server.user(U).devices.filter((d) => d.deviceId !== waiting.deviceId);
   await assert.rejects(phone.manager.checkApproval(token, waiting), (e) => e.type === 'device_removed');
 });
 
@@ -227,8 +226,55 @@ test('top-up refills only when the server pool is low', async () => {
   const pool = server.user(U).otks.get(ready.deviceId);
   await browser.manager.topUpKeys(token);
   assert.equal(pool.length, 50, 'nothing uploaded while healthy');
-  pool.splice(0, 40); // 10 left: below the low-water mark
+  pool.splice(0, 40);
   await browser.manager.topUpKeys(token);
   assert.equal(server.user(U).otks.get(ready.deviceId).length, 50);
   void safetyCode;
+});
+
+test('own root key is pinned as verified on the first device and on a linked device', async () => {
+  const server = new FakeServer();
+  const { browser, ready } = await setUpFirstDevice(server);
+  const pinned = await browser.core.getTrust(U, U.toUpperCase());
+  assert.equal(pinned.rootKey, server.user(U).rootKey);
+  assert.equal(pinned.verified, true);
+
+  const phone = newBrowser(server, 'phone');
+  const phoneToken = makeToken(U);
+  const waiting = await phone.manager.ensureDevice(phoneToken);
+  const primaryToken = [...server.sessions.keys()].find((t) => server.sessions.get(t).deviceId === ready.deviceId);
+  const view = await browser.manager.listDevices(primaryToken);
+  await browser.manager.approveDevice(primaryToken, view.devices.find((d) => d.deviceId === waiting.deviceId));
+  await phone.manager.checkApproval(phoneToken, waiting);
+  const phonePin = await phone.core.getTrust(U, U.toUpperCase());
+  assert.equal(phonePin.rootKey, server.user(U).rootKey);
+  assert.equal(phonePin.verified, true);
+});
+
+test('a server that shows a new device a different root key makes the codes differ', async () => {
+  const server = new FakeServer();
+  const { browser: primary, token: primaryToken, ready } = await setUpFirstDevice(server);
+  server.rootKeyFor = (root, s) => (s.deviceId && s.deviceId !== ready.deviceId ? 'Z'.repeat(43) : root);
+
+  const phone = newBrowser(server, 'phone');
+  const waiting = await phone.manager.ensureDevice(makeToken(U));
+  const view = await primary.manager.listDevices(primaryToken);
+  const pending = view.devices.find((d) => d.status === 'pending');
+  assert.notEqual(pending.safety, waiting.safety);
+});
+
+test('an honest server gives matching codes even though the root key is part of them', async () => {
+  const server = new FakeServer();
+  const { browser: primary, token: primaryToken } = await setUpFirstDevice(server);
+  const phone = newBrowser(server, 'phone');
+  const waiting = await phone.manager.ensureDevice(makeToken(U));
+  const pending = (await primary.manager.listDevices(primaryToken)).devices.find((d) => d.status === 'pending');
+  assert.equal(pending.safety, waiting.safety);
+});
+
+test('a changed account root key is refused at login', async () => {
+  const server = new FakeServer();
+  const { browser } = await setUpFirstDevice(server);
+  server.rootKeyFor = () => 'Z'.repeat(43);
+  await assert.rejects(browser.manager.ensureDevice(makeToken(U)), (e) => e instanceof DeviceError && e.type === 'root_key_changed');
 });

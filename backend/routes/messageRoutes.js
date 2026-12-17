@@ -1,7 +1,9 @@
 const express = require('express');
 const router = express.Router();
-const { authenticate } = require('../middleware/authMiddleware');
+const { authenticate, requireActiveDevice } = require('../middleware/authMiddleware');
 const {sendMessage,
+    getInbox,
+    ackMessages,
     getConversation,
     getAllConversations,
     saveMessage,
@@ -13,7 +15,9 @@ const {sendMessage,
     downloadFile
 } = require('../controllers/messagecontroller');
 
-router.post('/send', authenticate,sendMessage);
+router.post('/send', authenticate, requireActiveDevice, sendMessage);
+router.get('/inbox', authenticate, requireActiveDevice, getInbox);
+router.post('/ack', authenticate, requireActiveDevice, ackMessages);
 router.get('/conversation/:eclipseId', authenticate,getConversation);
 router.get('/conversations', authenticate,getAllConversations);
 router.patch('/save/:messageId', authenticate,saveMessage);

@@ -281,6 +281,12 @@ const MessageBubble = ({
     ? "Saved by them"
     : null;
 
+  const savedBorderClass = isSavedByBoth
+    ? "border-fg"
+    : savedLabel
+    ? "border-accent"
+    : "";
+
   const renderDownloadButton = () => {
     if (downloadStatus === "pending") {
       return (
@@ -344,7 +350,7 @@ const MessageBubble = ({
       >
         <div className={`flex w-full items-center gap-1 ${isFromMe ? "flex-row-reverse" : "flex-row"}`}>
           <div
-            className={`bubble min-w-0 ${isFromMe ? "bubble-out" : "bubble-in"}`}
+            className={`bubble min-w-0 ${isFromMe ? "bubble-out" : "bubble-in"} ${savedBorderClass}`}
             data-group={groupPosition}
             title={formatTime(message.timestamp)}
             onClick={handleBubbleClick}

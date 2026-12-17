@@ -166,7 +166,6 @@ const AwaitingStep = ({ ctx, token, onReady, onRestart, onRecover, onLogout }) =
           onRestart();
           return;
         }
-        // Network hiccup: keep waiting.
       }
       timer = setTimeout(poll, 3000);
     };
@@ -296,11 +295,7 @@ const DeviceGate = ({ children }) => {
   const [attempt, setAttempt] = useState(0);
 
   const logout = async () => {
-    try {
-      await fetch(`${API_URL}/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
-    } catch {
-      // Best effort. The token is dropped locally either way.
-    }
+    await fetch(`${API_URL}/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
     localStorage.removeItem("token");
     navigate("/login", { replace: true });
   };

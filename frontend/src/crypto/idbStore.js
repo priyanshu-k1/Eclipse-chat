@@ -1,12 +1,3 @@
-// Encrypted key-value store on IndexedDB.
-//
-// vodozemac pickles are plain JSON that contain private keys, so nothing is
-// written to IndexedDB unencrypted. Every value is sealed with AES-GCM using a
-// NON-EXTRACTABLE key that lives in the same database. That keeps the secrets
-// out of casual IndexedDB dumps and backups, but it is not a vault: script
-// running on this origin (XSS) can still ask the browser to use the key.
-// Treat a strict CSP as part of the encryption design.
-
 const DB_NAME = 'eclipse-crypto';
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
@@ -25,7 +16,6 @@ const openDb = (dbName) =>
       request.result.createObjectStore('kv');
     };
     request.onsuccess = () => {
-      // Let another tab upgrade or delete the database instead of blocking it.
       request.result.onversionchange = () => request.result.close();
       resolve(request.result);
     };
@@ -33,7 +23,6 @@ const openDb = (dbName) =>
     request.onblocked = () => reject(new Error('IndexedDB is blocked by another tab'));
   });
 
-// Create the wrap key exactly once, even if two tabs start at the same moment.
 const ensureWrapKey = async (db) => {
   const candidate = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   return new Promise((resolve, reject) => {
@@ -89,6 +78,24 @@ export const openStore = async ({ dbName = DB_NAME } = {}) => {
     },
     async del(name) {
       await requestToPromise(db.transaction('kv', 'readwrite').objectStore('kv').delete(name));
+    },
+    async list(prefix) {
+      const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+      const records = await new Promise((resolve, reject) => {
+        const out = [];
+        const request = db.transaction('kv').objectStore('kv').openCursor(range);
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (cursor) {
+            out.push({ name: cursor.key, record: cursor.value });
+            cursor.continue();
+          } else {
+            resolve(out);
+          }
+        };
+        request.onerror = () => reject(request.error);
+      });
+      return Promise.all(records.map(async ({ name, record }) => ({ name, value: await unseal(name, record) })));
     },
     async delPrefix(prefix) {
       const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);

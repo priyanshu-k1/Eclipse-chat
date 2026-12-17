@@ -1,10 +1,3 @@
-// Device lifecycle on the main thread: registers or re-binds this browser's
-// device, runs first-device setup, linking, recovery and prekey top-ups.
-// Talks to the crypto worker (private keys) and the e2ee REST API.
-//
-// Built as a factory so the whole flow can be tested in Node against a fake
-// server; the app uses the default instance exported from ./index.js.
-
 import { ApiError } from './api.js';
 import { devicePayload, generateRecoveryCode, safetyCode } from './encoding.js';
 
@@ -19,11 +12,11 @@ export class DeviceError extends Error {
   }
 }
 
-const parseToken = (token) => {
+export const parseToken = (token) => {
   try {
     const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
     if (!payload.id) throw new Error('no id');
-    return { userId: String(payload.id) };
+    return { userId: String(payload.id), eclipseId: payload.eclipseId || null };
   } catch {
     throw new DeviceError('bad_token', 'Your session token is not valid. Please sign in again.');
   }
@@ -56,10 +49,7 @@ export const createDeviceManager = ({
 }) => {
   const inflight = new Map();
 
-  // Two tabs opening at once must not both register a device.
   const exclusive = (fn) => (locks ? locks.request('eclipse-device-setup', fn) : fn());
-
-  /* ---------------------------- prekeys ---------------------------- */
 
   const refillKeys = async (api, userId, { force = false } = {}) => {
     const { oneTimeKeys: count, hasFallbackKey } = await api.keyCount();
@@ -72,8 +62,6 @@ export const createDeviceManager = ({
     await crypto.markKeysPublished(userId);
   };
 
-  /* ------------------------ state resolution ----------------------- */
-
   const readyContext = (userId, device, hasRoot) => ({
     phase: 'ready',
     userId,
@@ -82,7 +70,7 @@ export const createDeviceManager = ({
     hasRoot
   });
 
-  const resolve = async (api, userId, list, current) => {
+  const resolve = async (api, userId, eclipseId, list, current) => {
     const local = await crypto.getLocal(userId);
     if (local.deviceId !== current.deviceId) {
       throw new DeviceError(
@@ -92,11 +80,24 @@ export const createDeviceManager = ({
     }
 
     if (current.status === 'active') {
+      if (eclipseId && list.rootKey) {
+        const seen = await crypto.observeRoot(
+          userId,
+          eclipseId,
+          { rootKey: list.rootKey, rootKeyVersion: list.rootKeyVersion, peerUserId: userId },
+          { self: true }
+        );
+        if (seen.status === 'changed') {
+          throw new DeviceError(
+            'root_key_changed',
+            'The security keys on your account changed unexpectedly. Sign out and contact support if this was not you.'
+          );
+        }
+      }
       await refillKeys(api, userId);
       return readyContext(userId, current, local.hasRoot && local.rootKey === list.rootKey);
     }
 
-    // Pending. No root key on the account yet means this is the very first device.
     if (!list.rootKey) {
       await crypto.createRoot(userId);
       return { phase: 'first_device', userId, deviceId: current.deviceId, recoveryCode: generateRecoveryCode() };
@@ -106,11 +107,11 @@ export const createDeviceManager = ({
       phase: 'awaiting_approval',
       userId,
       deviceId: current.deviceId,
-      safety: await safetyCode(userId, current.deviceId, local.identityKey, local.signingKey)
+      safety: await safetyCode(userId, current.deviceId, local.identityKey, local.signingKey, list.rootKey)
     };
   };
 
-  const doEnsure = async (token, userId) => {
+  const doEnsure = async (token, userId, eclipseId) => {
     const api = apiFor(token);
     let list = await api.list();
     let current = list.devices.find((d) => d.isCurrent);
@@ -118,18 +119,16 @@ export const createDeviceManager = ({
     if (!current) {
       let local = await crypto.getLocal(userId);
 
-      // Known device, new login: prove we own it.
       if (local.deviceId) {
         try {
           await api.bind({ deviceId: local.deviceId, proof: await crypto.signBind(userId, token) });
         } catch (error) {
           if (!(error instanceof ApiError) || ![404, 410].includes(error.status)) throw error;
-          await crypto.wipe(userId); // removed or expired on the server: its keys are dead
+          await crypto.wipe(userId);
           local = await crypto.getLocal(userId);
         }
       }
 
-      // Brand-new device.
       if (!local.deviceId) {
         const keys = await crypto.createDevice(userId, deviceName());
         const registered = await api.register({ name: deviceName(), ...keys });
@@ -141,22 +140,17 @@ export const createDeviceManager = ({
       if (!current) throw new DeviceError('device_missing', 'Could not attach a device to this session.');
     }
 
-    return resolve(api, userId, list, current);
+    return resolve(api, userId, eclipseId, list, current);
   };
 
-  /* ---------------------------- public API ---------------------------- */
-
-  // Entry point used by the gate. Safe to call repeatedly (StrictMode, tabs).
   const ensureDevice = (token) => {
     if (inflight.has(token)) return inflight.get(token);
-    const { userId } = parseToken(token);
-    const run = exclusive(() => doEnsure(token, userId)).finally(() => inflight.delete(token));
+    const { userId, eclipseId } = parseToken(token);
+    const run = exclusive(() => doEnsure(token, userId, eclipseId)).finally(() => inflight.delete(token));
     inflight.set(token, run);
     return run;
   };
 
-  // First device: the user has confirmed they saved the recovery code.
-  // Idempotent, so a failed attempt can simply be retried with the same code.
   const completeFirstDevice = async (token, { userId, deviceId, recoveryCode }) => {
     const api = apiFor(token);
     const local = await crypto.getLocal(userId);
@@ -173,21 +167,32 @@ export const createDeviceManager = ({
     }
     await refillKeys(api, userId);
     await api.putBackup({ blob: await crypto.makeBackup(userId, recoveryCode), version: 1 });
+    const { eclipseId } = parseToken(token);
+    if (eclipseId) {
+      await crypto.pinTrust(userId, eclipseId, { rootKey: local.rootKey, rootKeyVersion: 1, peerUserId: userId, verified: true });
+    }
     return readyContext(userId, { deviceId, isPrimary: true }, true);
   };
 
-  // New device: one poll. Returns a ready context once approved, otherwise null.
   const checkApproval = async (token, { userId, deviceId }) => {
     const api = apiFor(token);
     const list = await api.list();
     const current = list.devices.find((d) => d.deviceId === deviceId);
     if (!current) throw new DeviceError('device_removed', 'This device was removed before it was approved.');
     if (current.status !== 'active') return null;
+    const { eclipseId } = parseToken(token);
+    if (eclipseId && list.rootKey) {
+      await crypto.pinTrust(userId, eclipseId, {
+        rootKey: list.rootKey,
+        rootKeyVersion: list.rootKeyVersion || 0,
+        peerUserId: userId,
+        verified: true
+      });
+    }
     await refillKeys(api, userId);
     return readyContext(userId, current, false);
   };
 
-  // New device with no other device to hand: restore the root key and approve ourselves.
   const recoverWithCode = async (token, { userId, deviceId }, recoveryCode) => {
     const api = apiFor(token);
     let backup;
@@ -222,27 +227,35 @@ export const createDeviceManager = ({
       devicePayload(userId, deviceId, local.identityKey, local.signingKey)
     );
     await api.approve(deviceId, { rootSignature });
+    const { eclipseId } = parseToken(token);
+    if (eclipseId) {
+      await crypto.pinTrust(userId, eclipseId, {
+        rootKey: restored.rootKey,
+        rootKeyVersion: list.rootKeyVersion || 0,
+        peerUserId: userId,
+        verified: true
+      });
+    }
     await refillKeys(api, userId);
     return readyContext(userId, { deviceId, isPrimary: false }, true);
   };
-
-  /* ----------------------- settings (device list) ---------------------- */
 
   const listDevices = async (token) => {
     const { userId } = parseToken(token);
     const api = apiFor(token);
     const [list, local] = await Promise.all([api.list(), crypto.getLocal(userId)]);
+    const canApprove = local.hasRoot && local.rootKey === list.rootKey;
+    const root = local.hasRoot ? local.rootKey : list.rootKey;
     const devices = await Promise.all(
       list.devices.map(async (d) => ({
         ...d,
         safety:
-          d.status === 'pending' ? await safetyCode(userId, d.deviceId, d.identityKey, d.signingKey) : null
+          d.status === 'pending' ? await safetyCode(userId, d.deviceId, d.identityKey, d.signingKey, root) : null
       }))
     );
-    return { userId, rootKey: list.rootKey, devices, canApprove: local.hasRoot && local.rootKey === list.rootKey };
+    return { userId, rootKey: list.rootKey, devices, canApprove };
   };
 
-  // Approve with the root key. The caller must have shown the safety code first.
   const approveDevice = async (token, device) => {
     const { userId } = parseToken(token);
     const rootSignature = await crypto.signWithRoot(
@@ -254,7 +267,6 @@ export const createDeviceManager = ({
 
   const removeDevice = (token, deviceId) => apiFor(token).revoke(deviceId);
 
-  // Replaces the recovery backup. Call newRecoveryCode first, show it, then save.
   const newRecoveryCode = () => generateRecoveryCode();
   const saveRecoveryCode = async (token, recoveryCode) => {
     const { userId } = parseToken(token);

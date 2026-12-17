@@ -1,12 +1,10 @@
-// Dedicated worker: owns vodozemac, the encrypted key store and every private
-// key. The main thread only ever sends requests and receives public results.
 import init, { Account, Session } from '@dtelecom/vodozemac-wasm';
 import { createDeviceCore } from './deviceCore.js';
 import { openStore } from './idbStore.js';
 
 const ready = (async () => {
   await init();
-  return createDeviceCore({ vz: { Account, Session }, store: await openStore() });
+  return createDeviceCore({ vz: { Account, Session }, store: await openStore(), locks: self.navigator?.locks || null });
 })();
 
 self.onmessage = async ({ data: { id, method, args } }) => {

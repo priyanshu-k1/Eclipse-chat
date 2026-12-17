@@ -1,5 +1,6 @@
-// Thin client for the /api/e2ee endpoints (backend/routes/e2eeRoutes.js).
-const BASE = `${import.meta.env?.VITE_API_URL || 'http://localhost:5001'}/api/e2ee`;
+const ROOT = import.meta.env?.VITE_API_URL || 'http://localhost:5001';
+const E2EE = `${ROOT}/api/e2ee`;
+const MESSAGES = `${ROOT}/api/messages`;
 
 export class ApiError extends Error {
   constructor(status, body) {
@@ -7,11 +8,12 @@ export class ApiError extends Error {
     this.name = 'ApiError';
     this.status = status;
     this.type = body?.type || null;
+    this.body = body || {};
   }
 }
 
-const request = async (token, method, path, body) => {
-  const res = await fetch(`${BASE}${path}`, {
+const request = async (token, method, url, body) => {
+  const res = await fetch(url, {
     method,
     headers: {
       Authorization: `Bearer ${token}`,
@@ -26,14 +28,24 @@ const request = async (token, method, path, body) => {
 };
 
 export const e2eeApi = (token) => ({
-  register: (body) => request(token, 'POST', '/devices', body),
-  bind: (body) => request(token, 'POST', '/devices/bind', body),
-  list: () => request(token, 'GET', '/devices'),
-  approve: (deviceId, body) => request(token, 'POST', `/devices/${encodeURIComponent(deviceId)}/approve`, body),
-  revoke: (deviceId) => request(token, 'POST', `/devices/${encodeURIComponent(deviceId)}/revoke`),
-  uploadKeys: (body) => request(token, 'POST', '/keys', body),
-  keyCount: () => request(token, 'GET', '/keys/count'),
-  bundle: (eclipseId) => request(token, 'GET', `/bundle/${encodeURIComponent(eclipseId)}`),
-  getBackup: () => request(token, 'GET', '/backup'),
-  putBackup: (body) => request(token, 'PUT', '/backup', body)
+  register: (body) => request(token, 'POST', `${E2EE}/devices`, body),
+  bind: (body) => request(token, 'POST', `${E2EE}/devices/bind`, body),
+  list: () => request(token, 'GET', `${E2EE}/devices`),
+  approve: (deviceId, body) => request(token, 'POST', `${E2EE}/devices/${encodeURIComponent(deviceId)}/approve`, body),
+  revoke: (deviceId) => request(token, 'POST', `${E2EE}/devices/${encodeURIComponent(deviceId)}/revoke`),
+  uploadKeys: (body) => request(token, 'POST', `${E2EE}/keys`, body),
+  keyCount: () => request(token, 'GET', `${E2EE}/keys/count`),
+  bundle: (eclipseId, claim = []) =>
+    request(
+      token,
+      'GET',
+      `${E2EE}/bundle/${encodeURIComponent(eclipseId)}${claim.length ? `?claim=${claim.map(encodeURIComponent).join(',')}` : ''}`
+    ),
+  contact: (eclipseId) => request(token, 'GET', `${E2EE}/contact/${encodeURIComponent(eclipseId)}`),
+  getBackup: () => request(token, 'GET', `${E2EE}/backup`),
+  putBackup: (body) => request(token, 'PUT', `${E2EE}/backup`, body),
+  sendMessage: (body) => request(token, 'POST', `${MESSAGES}/send`, body),
+  inbox: () => request(token, 'GET', `${MESSAGES}/inbox`),
+  ack: (ids) => request(token, 'POST', `${MESSAGES}/ack`, { ids }),
+  conversation: (eclipseId) => request(token, 'GET', `${MESSAGES}/conversation/${encodeURIComponent(eclipseId)}`)
 });

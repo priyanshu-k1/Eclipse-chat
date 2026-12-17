@@ -1,7 +1,9 @@
 const Message = require('../models/messageModel');
 const Orbit = require('../models/orbitModel');
+const Device = require('../models/deviceModel');
 const findUserByEclipseId = require('../utils/findUserByEclipseId');
-const { encryptMessage, decryptMessage } = require('../micro-service/EncryptionService');
+const { validateEnvelopes, compareDevices, sameDevices } = require('../utils/e2eeEnvelopes');
+const { decryptMessage } = require('../micro-service/EncryptionService');
 const { supabase, BUCKET, isOwnPath, signFileMetadata } = require('../config/supabase');
 
 const USER_FIELDS = 'eclipseId username displayName avatar';
@@ -45,60 +47,146 @@ async function checkOrbit(user, recipient, count = 1) {
     return null;
 }
 
+const publicUser = (user) => ({
+    _id: user._id,
+    eclipseId: user.eclipseId,
+    username: user.username,
+    displayName: user.displayName,
+    avatar: user.avatar
+});
+
+const activeDeviceIds = async (userId) =>
+    (await Device.find({ userId, status: 'active' }).select('deviceId')).map((device) => device.deviceId);
+
 const sendMessage = async (req, res) => {
     try {
-        const { recipientEclipseId, content } = req.body;
-        if (!recipientEclipseId || !content) {
-            return fail(res, 400, 'validation_error', 'Recipient Eclipse ID and content are required');
+        const { recipientEclipseId, envelopes } = req.body;
+        if (!recipientEclipseId || typeof recipientEclipseId !== 'string') {
+            return fail(res, 400, 'validation_error', 'Recipient Eclipse ID is required');
+        }
+        if (!validateEnvelopes(envelopes)) {
+            return fail(res, 400, 'validation_error', 'Encrypted envelopes are required');
         }
 
         const recipient = await findUserByEclipseId(recipientEclipseId);
         if (!recipient) return fail(res, 404, 'user_not_found', 'Recipient not found');
 
+        const [theirDevices, myDevices] = await Promise.all([
+            activeDeviceIds(recipient._id),
+            activeDeviceIds(req.user._id)
+        ]);
+        if (theirDevices.length === 0) {
+            return fail(res, 409, 'recipient_not_ready', 'This person has not set up secure messaging yet.');
+        }
+
+        const expected = [...new Set([...theirDevices, ...myDevices.filter((id) => id !== req.device.deviceId)])];
+        const diff = compareDevices(expected, envelopes);
+        if (!sameDevices(diff)) {
+            return res.status(409).json({
+                type: 'device_list_changed',
+                message: 'The device list changed. Refresh and try again.',
+                missing: diff.missing,
+                extra: diff.extra
+            });
+        }
+
         const denial = await checkOrbit(req.user, recipient);
         if (denial) return res.status(403).json(denial);
 
-        const { iv, encryptedData, authTag } = encryptMessage(content);
+        const stored = envelopes.map(({ deviceId, kind, body }) => ({ deviceId, kind, body }));
         const message = await new Message({
             sender: req.user.id,
             receiver: recipient._id,
-            content: encryptedData,
-            iv,
-            authTag,
+            e2ee: true,
+            senderDeviceId: req.device.deviceId,
+            envelopes: stored,
+            messageType: 'text',
             expiresAt: null
         }).save();
-        await message.populate([
-            { path: 'sender', select: USER_FIELDS },
-            { path: 'receiver', select: USER_FIELDS }
-        ]);
 
         const io = req.app.get('io');
         if (io) {
-            io.to(generateRoomId(req.user.eclipseId, recipientEclipseId))
-                .to(`user_${recipientEclipseId}`)
-                .emit('receive_message', {
-                    id: message._id,
-                    content,
-                    sender: message.sender,
-                    receiver: message.receiver,
-                    timestamp: message.createdAt,
-                    expiresAt: message.expiresAt,
-                    isSavedBySender: message.isSavedBySender,
-                    isSavedByReceiver: message.isSavedByReceiver,
-                    isSeen: message.isSeen,
-                    seenAt: message.seenAt || null
-                });
+            const payload = {
+                id: message._id,
+                sender: publicUser(req.user),
+                receiver: publicUser(recipient),
+                senderDeviceId: req.device.deviceId,
+                timestamp: message.createdAt,
+                messageType: 'text'
+            };
+            stored.forEach((envelope) => {
+                io.to(`device_${envelope.deviceId}`).emit('receive_message', { ...payload, envelope });
+            });
         }
 
         res.status(201).json({
             message: 'Message sent securely',
             messageId: message._id,
+            timestamp: message.createdAt,
             expiresAt: message.expiresAt,
             type: 'success'
         });
     } catch (error) {
         console.error('Error sending message:', error);
         fail(res, 500, 'error', 'Failed to send message', error);
+    }
+};
+
+const INBOX_PAGE = 100;
+const OBJECT_ID = /^[a-f0-9]{24}$/i;
+
+const getInbox = async (req, res) => {
+    try {
+        const deviceId = req.device.deviceId;
+        const messages = await Message.find(
+            { e2ee: true, 'envelopes.deviceId': deviceId },
+            {
+                sender: 1,
+                receiver: 1,
+                senderDeviceId: 1,
+                messageType: 1,
+                createdAt: 1,
+                envelopes: { $elemMatch: { deviceId } }
+            }
+        )
+            .populate('sender', 'eclipseId')
+            .populate('receiver', 'eclipseId')
+            .sort({ createdAt: 1 })
+            .limit(INBOX_PAGE);
+
+        const items = messages
+            .filter((m) => m.sender && m.receiver && m.envelopes && m.envelopes[0])
+            .map((m) => ({
+                id: m._id,
+                senderEclipseId: m.sender.eclipseId,
+                receiverEclipseId: m.receiver.eclipseId,
+                senderDeviceId: m.senderDeviceId,
+                messageType: m.messageType,
+                timestamp: m.createdAt,
+                envelope: { kind: m.envelopes[0].kind, body: m.envelopes[0].body }
+            }));
+
+        res.json({ messages: items, hasMore: messages.length === INBOX_PAGE, type: 'success' });
+    } catch (error) {
+        console.error('Error reading inbox:', error);
+        fail(res, 500, 'error', 'Failed to read inbox', error);
+    }
+};
+
+const ackMessages = async (req, res) => {
+    try {
+        const { ids } = req.body;
+        if (!Array.isArray(ids) || ids.length === 0 || ids.length > 200 || !ids.every((id) => OBJECT_ID.test(id))) {
+            return fail(res, 400, 'validation_error', 'A list of message ids is required');
+        }
+        await Message.updateMany(
+            { _id: { $in: ids }, e2ee: true },
+            { $pull: { envelopes: { deviceId: req.device.deviceId } } }
+        );
+        res.json({ type: 'success' });
+    } catch (error) {
+        console.error('Error acknowledging messages:', error);
+        fail(res, 500, 'error', 'Failed to acknowledge messages', error);
     }
 };
 
@@ -165,7 +253,8 @@ const getConversation = async (req, res) => {
 
         const result = await Promise.all(messages.map(async (message) => ({
             id: message._id,
-            content: decryptMessage(message.content, message.iv, message.authTag),
+            e2ee: Boolean(message.e2ee),
+            content: message.e2ee ? undefined : decryptMessage(message.content, message.iv, message.authTag),
             sender: message.sender,
             receiver: message.receiver,
             timestamp: message.createdAt,
@@ -197,6 +286,7 @@ const getAllConversations = async (req, res) => {
     try {
         const conversations = await Message.aggregate([
             { $match: { $or: [{ sender: req.user._id }, { receiver: req.user._id }] } },
+            { $project: { envelopes: 0 } },
             { $sort: { createdAt: -1 } },
             {
                 $group: {
@@ -221,7 +311,8 @@ const getAllConversations = async (req, res) => {
                 },
                 lastMessage: {
                     id: lastMessage._id,
-                    content: decryptMessage(lastMessage.content, lastMessage.iv, lastMessage.authTag),
+                    e2ee: Boolean(lastMessage.e2ee),
+                    content: lastMessage.e2ee ? undefined : decryptMessage(lastMessage.content, lastMessage.iv, lastMessage.authTag),
                     isFromMe,
                     timestamp: lastMessage.createdAt,
                     expiresAt: lastMessage.expiresAt,
@@ -305,7 +396,8 @@ const getSavedMessages = async (req, res) => {
         res.json({
             savedMessages: messages.map((message) => ({
                 id: message._id,
-                content: decryptMessage(message.content, message.iv, message.authTag),
+                e2ee: Boolean(message.e2ee),
+                content: message.e2ee ? undefined : decryptMessage(message.content, message.iv, message.authTag),
                 sender: message.sender,
                 receiver: message.receiver,
                 timestamp: message.createdAt,
@@ -489,6 +581,8 @@ const downloadFile = async (req, res) => {
 
 module.exports = {
     sendMessage,
+    getInbox,
+    ackMessages,
     acceptOrbit,
     denyOrbit,
     getConversation,

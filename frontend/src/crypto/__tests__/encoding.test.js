@@ -49,3 +49,45 @@ test('protocol strings are pinned', () => {
   assert.equal(devicePayload('u', 'd', 'i', 's'), 'eclipse-device-v1|u|d|i|s');
   assert.equal(bindPayload('tok'), 'eclipse-bind-v1|tok');
 });
+
+test('verifyEd25519 accepts good signatures and rejects everything else', async () => {
+  const { makeRootSigner } = await import('./helpers.js');
+  const { verifyEd25519 } = await import('../encoding.js');
+  const signer = makeRootSigner();
+  const other = makeRootSigner();
+  const signature = signer.sign('hello');
+  assert.equal(await verifyEd25519(signer.rootKey, 'hello', signature), true);
+  assert.equal(await verifyEd25519(signer.rootKey, 'hellO', signature), false);
+  assert.equal(await verifyEd25519(other.rootKey, 'hello', signature), false);
+  assert.equal(await verifyEd25519('garbage', 'hello', signature), false);
+  assert.equal(await verifyEd25519(signer.rootKey, 'hello', 'garbage'), false);
+  assert.equal(await verifyEd25519(null, 'hello', undefined), false);
+});
+
+test('verifyEd25519 accepts signatures made by vodozemac accounts', async () => {
+  const { newCore } = await import('./helpers.js');
+  const { verifyEd25519 } = await import('../encoding.js');
+  const { core } = newCore();
+  const { rootKey } = await core.createRoot('u');
+  const signature = await core.signWithRoot('u', 'payload');
+  assert.equal(await verifyEd25519(rootKey, 'payload', signature), true);
+  assert.equal(await verifyEd25519(rootKey, 'payload!', signature), false);
+});
+
+test('safety number: 60 digits, same for both people, sensitive to every input', async () => {
+  const { safetyNumber } = await import('../encoding.js');
+  const a = await safetyNumber('alice', 'A'.repeat(43), 'bob', 'B'.repeat(43));
+  assert.match(a, /^\d{5}( \d{5}){11}$/);
+  assert.equal(a, await safetyNumber('bob', 'B'.repeat(43), 'alice', 'A'.repeat(43)));
+  assert.notEqual(a, await safetyNumber('alice', 'A'.repeat(43), 'bob', 'C'.repeat(43)));
+  assert.notEqual(a, await safetyNumber('alice', 'D'.repeat(43), 'bob', 'B'.repeat(43)));
+  assert.notEqual(a, await safetyNumber('alice', 'A'.repeat(43), 'carol', 'B'.repeat(43)));
+});
+
+test('device code now depends on the root key as well', async () => {
+  const a = await safetyCode('u1', 'd1', 'I'.repeat(43), 'S'.repeat(43), 'R'.repeat(43));
+  assert.match(a, /^\d{4}( \d{4}){4}$/);
+  assert.equal(a, await safetyCode('u1', 'd1', 'I'.repeat(43), 'S'.repeat(43), 'R'.repeat(43)));
+  assert.notEqual(a, await safetyCode('u1', 'd1', 'I'.repeat(43), 'S'.repeat(43), 'Q'.repeat(43)));
+  assert.notEqual(a, await safetyCode('u1', 'd1', 'I'.repeat(43), 'S'.repeat(43)));
+});

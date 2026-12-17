@@ -2,17 +2,18 @@ const crypto = require('crypto');
 const User = require('../models/userModel');
 const Device = require('../models/deviceModel');
 const OneTimeKey = require('../models/oneTimeKeyModel');
+const Orbit = require('../models/orbitModel');
 const KeyBackup = require('../models/keyBackupModel');
 const findUserByEclipseId = require('../utils/findUserByEclipseId');
 const { getSocketIO } = require('../socket/socketHandler');
 const { isKey, isSig, verifyEd25519, devicePayload, bindPayload, allow } = require('../utils/e2eeCrypto');
 const { revokeDevices } = require('../utils/e2eeSessions');
 
-const MAX_LIVE_DEVICES = 5;         
+const MAX_LIVE_DEVICES = 5;
 const MAX_PENDING_DEVICES = 3;
-const MAX_ONE_TIME_KEYS = 100;       
+const MAX_ONE_TIME_KEYS = 100;
 const PENDING_TTL_MS = 30 * 60 * 1000;
-const MAX_BACKUP_CHARS = 32 * 1024; 
+const MAX_BACKUP_CHARS = 32 * 1024;
 
 const fail = (res, status, type, message, error) =>
   res.status(status).json({
@@ -76,8 +77,6 @@ const registerDevice = async (req, res) => {
       deviceId: device.deviceId,
       status: device.status,
       expiresAt: device.expiresAt,
-      // true  -> link from your primary device (QR) or recover with the backup code
-      // false -> first device: generate the root key and call approve with rootKey
       accountHasRootKey: Boolean(req.user.rootKey)
     });
   } catch (error) {
@@ -85,7 +84,6 @@ const registerDevice = async (req, res) => {
     fail(res, 500, 'error', 'Failed to register device', error);
   }
 };
-
 
 const bindDevice = async (req, res) => {
   try {
@@ -116,7 +114,6 @@ const bindDevice = async (req, res) => {
   }
 };
 
-
 const listDevices = async (req, res) => {
   try {
     const devices = await Device.find({
@@ -127,6 +124,7 @@ const listDevices = async (req, res) => {
     res.json({
       type: 'success',
       rootKey: req.user.rootKey || null,
+      rootKeyVersion: req.user.rootKeyVersion || 0,
       devices: devices.map((d) => publicDevice(d, req.deviceId))
     });
   } catch (error) {
@@ -202,7 +200,6 @@ const revokeDevice = async (req, res) => {
   }
 };
 
-
 const uploadKeys = async (req, res) => {
   try {
     const { oneTimeKeys = [], fallbackKey } = req.body || {};
@@ -232,7 +229,7 @@ const uploadKeys = async (req, res) => {
           { ordered: false }
         );
       } catch (error) {
-        if (error.code !== 11000) throw error; // duplicate keyIds are ignored
+        if (error.code !== 11000) throw error;
       }
     }
     if (fallbackKey) {
@@ -250,7 +247,6 @@ const uploadKeys = async (req, res) => {
   }
 };
 
-
 const keyCount = async (req, res) => {
   try {
     const count = await OneTimeKey.countDocuments({ deviceId: req.device.deviceId });
@@ -260,31 +256,34 @@ const keyCount = async (req, res) => {
   }
 };
 
-
 const getBundle = async (req, res) => {
   try {
-    if (!allow(`bundle:${req.user.id}:${req.params.eclipseId}`, 20, 10 * 60 * 1000)) {
+    const claim = new Set(String(req.query.claim || '').split(',').filter(Boolean).slice(0, 16));
+    const limited = claim.size
+      ? !allow(`claim:${req.user.id}:${req.params.eclipseId}`, 30, 10 * 60 * 1000)
+      : !allow(`bundle:${req.user.id}`, 600, 10 * 60 * 1000);
+    if (limited) {
       return fail(res, 429, 'rate_limited', 'Too many key requests. Try again later.');
     }
 
     const found = await findUserByEclipseId(req.params.eclipseId);
     if (!found) return fail(res, 404, 'user_not_found', 'User not found');
 
-    const target = await User.findById(found._id).select('rootKey eclipseId');
+    const target = await User.findById(found._id).select('rootKey rootKeyVersion eclipseId');
     const devices = target.rootKey
       ? await Device.find({ userId: target._id, status: 'active', rootSignature: { $exists: true } })
       : [];
 
     const bundle = await Promise.all(
       devices.map(async (d) => {
-        const otk = await OneTimeKey.findOneAndDelete({ deviceId: d.deviceId });
+        const otk = claim.has(d.deviceId) ? await OneTimeKey.findOneAndDelete({ deviceId: d.deviceId }) : null;
         return {
           deviceId: d.deviceId,
           identityKey: d.identityKey,
           signingKey: d.signingKey,
           rootSignature: d.rootSignature,
           oneTimeKey: otk ? { keyId: otk.keyId, key: otk.key } : null,
-          fallbackKey: d.fallbackKey ? { keyId: d.fallbackKey.keyId, key: d.fallbackKey.key } : null
+          fallbackKey: claim.has(d.deviceId) && d.fallbackKey ? { keyId: d.fallbackKey.keyId, key: d.fallbackKey.key } : null
         };
       })
     );
@@ -292,8 +291,9 @@ const getBundle = async (req, res) => {
     res.json({
       type: 'success',
       eclipseId: target.eclipseId,
-      userId: target._id,        // clients need this to rebuild the signed device payload
+      userId: target._id,
       rootKey: target.rootKey || null,
+      rootKeyVersion: target.rootKeyVersion || 0,
       devices: bundle
     });
   } catch (error) {
@@ -302,6 +302,56 @@ const getBundle = async (req, res) => {
   }
 };
 
+const getContact = async (req, res) => {
+  try {
+    if (!allow(`contact:${req.user.id}`, 120, 10 * 60 * 1000)) {
+      return fail(res, 429, 'rate_limited', 'Too many requests. Try again later.');
+    }
+
+    const found = await findUserByEclipseId(req.params.eclipseId);
+    if (!found) return fail(res, 404, 'user_not_found', 'User not found');
+
+    const orbit = await Orbit.findOne({
+      status: { $in: ['pending', 'accepted'] },
+      $or: [
+        { senderId: req.user._id, receiverId: found._id },
+        { senderId: found._id, receiverId: req.user._id }
+      ]
+    }).select('senderId status createdAt updatedAt');
+    if (!orbit) return fail(res, 403, 'not_connected', 'You are not connected with this user');
+
+    const target = await User.findById(found._id).select('rootKey rootKeyVersion eclipseId username displayName avatar');
+    const [theirDevices, yourDevices] = await Promise.all([
+      Device.countDocuments({ userId: target._id, status: 'active' }),
+      Device.countDocuments({ userId: req.user._id, status: 'active' })
+    ]);
+
+    res.json({
+      type: 'success',
+      contact: {
+        userId: target._id,
+        eclipseId: target.eclipseId,
+        username: target.username,
+        displayName: target.displayName,
+        avatar: target.avatar
+      },
+      connection: {
+        status: orbit.status,
+        since: orbit.status === 'accepted' ? orbit.updatedAt : orbit.createdAt,
+        initiatedByMe: String(orbit.senderId) === String(req.user._id)
+      },
+      security: {
+        rootKey: target.rootKey || null,
+        rootKeyVersion: target.rootKeyVersion || 0,
+        activeDevices: theirDevices
+      },
+      you: { activeDevices: yourDevices }
+    });
+  } catch (error) {
+    console.error('Error fetching contact info:', error);
+    fail(res, 500, 'error', 'Failed to fetch contact info', error);
+  }
+};
 
 const putBackup = async (req, res) => {
   try {
@@ -323,7 +373,6 @@ const putBackup = async (req, res) => {
     fail(res, 500, 'error', 'Failed to save backup', error);
   }
 };
-
 
 const getBackup = async (req, res) => {
   try {
@@ -347,6 +396,7 @@ module.exports = {
   uploadKeys,
   keyCount,
   getBundle,
+  getContact,
   putBackup,
   getBackup
 };

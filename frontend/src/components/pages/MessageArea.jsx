@@ -1,17 +1,19 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { io } from 'socket.io-client';
-import { ArrowUp, ChevronLeft, MessageSquare, Paperclip, X } from 'lucide-react';
+import { ArrowUp, ChevronLeft, Lock, MessageSquare, Paperclip, ShieldCheck, TriangleAlert, X } from 'lucide-react';
 
 import MessageBubble from '../ui/MessageBubble.jsx';
 import NotificationModal from '../ui/NotificationModal.jsx';
 import AddFriendPopup from '../ui/AddFriendPopup.jsx';
 import FileUpload from '../ui/FileUpload.jsx';
-
+import ContactInfoPanel from '../ui/ContactInfoPanel.jsx';
+import { MessageError, identityManager, messageManager, useDevice } from '../../crypto/index.js';
+import ProtectedContent from '../ui/ProtectedContent.jsx';
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001';
 const API = `${API_URL}/api`;
 const POLL_INTERVAL_MS = 5000;
-const NEW_MESSAGE_EVENTS = ['receive_message', 'new_message', 'message_received'];
+const LEGACY_MESSAGE_EVENTS = ['new_message', 'message_received'];
 const PERMISSION_EVENTS = ['download_permission_request', 'download_permission_response'];
 const GROUP_GAP_MS = 5 * 60 * 1000;
 
@@ -102,6 +104,14 @@ const getNotificationConfig = (responseData) => {
       return { title: 'Orbit Request Denied', type: 'warning' };
     case 'message_limit_reached':
       return { title: 'Message Limit Reached', type: 'warning' };
+    case 'recipient_not_ready':
+      return { title: 'Secure Messaging Not Ready', type: 'warning' };
+    case 'device_unreachable':
+      return { title: 'Device Unreachable', type: 'warning' };
+    case 'identity_changed':
+      return { title: 'Security Keys Changed', type: 'warning' };
+    case 'device_not_active':
+      return { title: 'Device Not Approved', type: 'warning' };
     case 'user_not_found':
       return { title: 'User Not Found', type: 'error' };
     case 'validation_error':
@@ -172,18 +182,19 @@ const mergeMessages = (prev, incoming) => {
   return changed ? merged : prev;
 };
 
-const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
+const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessageReceived }) => {
   const [message, setMessage] = useState('');
   const [messages, setMessages] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isSending, setIsSending] = useState(false);
-  const [userStatus, setUserStatus] = useState('offline');
+  const [presence, setPresence] = useState({});
   const [isUserTyping, setIsUserTyping] = useState(false);
   const [accountStats, setAccountStats] = useState(null);
-  const [onlineUsers, setOnlineUsers] = useState([]);
   const [connections, setConnections] = useState([]);
   const [isFileUploadOpen, setFileUploadOpen] = useState(false);
   const [socket, setSocket] = useState(null);
+  const [panelFor, setPanelFor] = useState(null);
+  const [trust, setTrust] = useState({ state: 'unknown', verified: false });
 
   const [relationshipStatus, setRelationshipStatus] = useState(null);
   const [showAddFriendPopup, setShowAddFriendPopup] = useState(false);
@@ -206,11 +217,34 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
   const seenSentRef = useRef(new Set());
   const typingTimerRef = useRef(null);
   const isTypingRef = useRef(false);
+  const handlersRef = useRef({});
 
   const selectedId = selectedUser?.eclipseId;
   const selectedUserId = selectedUser?.id;
   const currentId = currentUser?.eclipseId;
   const currentName = currentUser?.displayName || currentUser?.username;
+  const device = useDevice();
+  const deviceId = device?.deviceId;
+  const session = useMemo(() => ({ token: localStorage.getItem('token'), deviceId }), [deviceId]);
+  const panelOpen = panelFor !== null && panelFor === selectedId;
+  const openPanel = useCallback(() => setPanelFor(selectedId), [selectedId]);
+  const closePanel = useCallback(() => setPanelFor(null), []);
+  const userStatus = (selectedId && presence[selectedId]) || 'offline';
+  const onlineUsers = useMemo(() => Object.keys(presence), [presence]);
+
+  useEffect(() => {
+    if (!selectedId) return undefined;
+    let active = true;
+    setTrust({ state: 'unknown', verified: false });
+    const apply = (result) => {
+      if (active) setTrust({ state: result.state, verified: result.verified });
+    };
+    identityManager.status(session, selectedId).then(apply).catch(() => {});
+    identityManager.check(session, selectedId).then(apply).catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [selectedId, session]);
 
   useEffect(() => {
     selectedUserRef.current = selectedUser;
@@ -241,13 +275,15 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
       const timeoutId = setTimeout(() => {
         setMessages((prev) => prev.filter((msg) => msg.id !== messageData.id));
         timeouts.delete(messageData.id);
+        messageManager.deleteLocal(session, [messageData.id]).catch(() => {});
       }, timeUntilExpiration);
       timeouts.set(messageData.id, timeoutId);
     } else {
       timeouts.delete(messageData.id);
       setMessages((prev) => prev.filter((msg) => msg.id !== messageData.id));
+      messageManager.deleteLocal(session, [messageData.id]).catch(() => {});
     }
-  }, []);
+  }, [session]);
 
   const fetchConversation = useCallback(
     async ({ silent = false } = {}) => {
@@ -259,37 +295,39 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
       fetchControllerRef.current = controller;
 
       try {
-        const res = await fetch(`${API}/messages/conversation/${eclipseId}`, {
-          headers: authHeaders(),
-          signal: controller.signal,
-        });
+        const loaded = await messageManager.loadConversation(session, eclipseId);
         if (controller.signal.aborted) return;
-
-        if (res.ok) {
-          const data = await res.json();
-          if (controller.signal.aborted) return;
-          const valid = (data.messages || []).filter((msg) => !isMessageExpired(msg));
-          setMessages((prev) => mergeMessages(prev, valid));
-          valid.forEach((msg) => {
-            if (msg.expiresAt) setupMessageExpirationTimeout(msg);
-          });
-        } else if (!silent) {
-          const errorData = await res.json();
-          const config = getNotificationConfig(errorData);
-          showNotification(config.title, errorData.message, config.type);
-          setMessages([]);
-        }
+        const valid = loaded.filter((msg) => !isMessageExpired(msg));
+        setMessages((prev) => mergeMessages(prev, valid));
+        valid.forEach((msg) => {
+          if (msg.expiresAt) setupMessageExpirationTimeout(msg);
+        });
       } catch (error) {
-        if (error.name === 'AbortError') return;
+        if (controller.signal.aborted) return;
         if (!silent) {
-          console.error('Error fetching conversation:', error);
-          showNotification('Network Error', 'Failed to load conversation', 'error');
+          if (error?.status) {
+            const config = getNotificationConfig(error);
+            showNotification(config.title, error.message, config.type);
+          } else {
+            console.error('Error fetching conversation:', error);
+            showNotification('Network Error', 'Failed to load conversation', 'error');
+          }
           setMessages([]);
         }
       }
     },
-    [setupMessageExpirationTimeout, showNotification]
+    [session, setupMessageExpirationTimeout, showNotification]
   );
+
+  useEffect(() => {
+    handlersRef.current = {
+      session,
+      currentName,
+      fetchConversation,
+      setupMessageExpirationTimeout,
+      onMessageReceived,
+    };
+  });
 
   const markMessageAsSeen = useCallback(
     (messageId) => {
@@ -380,7 +418,6 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
     };
 
     load('/users/account-stats', (data) => setAccountStats(data.accountStats), 'Failed to fetch account statistics');
-    load('/users/online-users', (data) => setOnlineUsers(data.onlineUsers || []), 'Failed to fetch online users');
     load('/users/connections', (data) => setConnections(data.connections || []), 'Failed to fetch connections');
 
     return () => {
@@ -390,19 +427,46 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
 
   useEffect(() => {
     const token = localStorage.getItem('token');
-    if (!token || !currentId) return;
+    if (!token || !currentId) return undefined;
 
     const s = io(API_URL, {
       auth: { token },
       transports: ['websocket', 'polling'],
     });
 
-    s.emit('user_authenticated', { eclipseId: currentId, username: currentName });
-
-    s.on('user_status_update', (data) => {
-      if (data.eclipseId === selectedUserRef.current?.eclipseId) {
-        setUserStatus(data.status);
+    s.on('connect', () => {
+      s.emit('user_authenticated', { eclipseId: currentId, username: handlersRef.current.currentName });
+      const current = selectedUserRef.current;
+      if (current?.eclipseId) {
+        s.emit('join_room', [currentId, current.eclipseId].sort().join('_'));
+        s.emit('check_user_status', { eclipseId: current.eclipseId });
       }
+    });
+
+    s.on('disconnect', () => {
+      setPresence({});
+    });
+
+    s.on('user_status_update', ({ eclipseId, status }) => {
+      if (!eclipseId) return;
+      setPresence((prev) => {
+        if (!status || status === 'offline') {
+          if (!(eclipseId in prev)) return prev;
+          const next = { ...prev };
+          delete next[eclipseId];
+          return next;
+        }
+        if (prev[eclipseId] === status) return prev;
+        return { ...prev, [eclipseId]: status };
+      });
+    });
+
+    s.on('online_users_list', (list) => {
+      const next = {};
+      (list || []).forEach((u) => {
+        if (u?.eclipseId && u.status && u.status !== 'offline') next[u.eclipseId] = u.status;
+      });
+      setPresence(next);
     });
 
     s.on('message_seen_update', ({ messageId, seenAt, expiresAt }) => {
@@ -414,17 +478,15 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
         seenAt,
         expiresAt: expiresAt || target.expiresAt,
       };
+      messageManager
+        .applyMeta(handlersRef.current.session, messageId, {
+          isSeen: true,
+          seenAt: seenAt ? new Date(seenAt).toISOString() : null,
+          ...(expiresAt ? { expiresAt: new Date(expiresAt).toISOString() } : {}),
+        })
+        .catch(() => {});
       setMessages((prev) => prev.map((msg) => (msg.id === messageId ? updated : msg)));
-      if (updated.expiresAt) setupMessageExpirationTimeout(updated);
-    });
-
-    s.on('online_users_list', (list) => {
-      const current = selectedUserRef.current;
-      if (current) {
-        const user = list.find((u) => u.eclipseId === current.eclipseId);
-        setUserStatus(user ? user.status : 'offline');
-      }
-      setOnlineUsers(list);
+      if (updated.expiresAt) handlersRef.current.setupMessageExpirationTimeout(updated);
     });
 
     s.on('user_typing', (data) => {
@@ -433,8 +495,17 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
       }
     });
 
-    const refetch = () => fetchConversation({ silent: true });
-    [...NEW_MESSAGE_EVENTS, ...PERMISSION_EVENTS].forEach((event) => s.on(event, refetch));
+    const refetch = () => handlersRef.current.fetchConversation({ silent: true });
+    s.on('receive_message', async (payload) => {
+      try {
+        const fresh = await messageManager.ingest(handlersRef.current.session, payload);
+        if (fresh && handlersRef.current.onMessageReceived) handlersRef.current.onMessageReceived();
+      } catch (error) {
+        console.error('Error handling incoming message:', error);
+      }
+      refetch();
+    });
+    [...LEGACY_MESSAGE_EVENTS, ...PERMISSION_EVENTS].forEach((event) => s.on(event, refetch));
 
     const pingInterval = setInterval(() => s.emit('ping'), 30000);
 
@@ -444,8 +515,9 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
       clearInterval(pingInterval);
       s.disconnect();
       setSocket(null);
+      setPresence({});
     };
-  }, [currentId, currentName, fetchConversation, setupMessageExpirationTimeout]);
+  }, [currentId]);
 
   useEffect(() => {
     if (!socket || !selectedId) return;
@@ -461,9 +533,10 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
         const next = prev.filter((msg) => !isMessageExpired(msg));
         return next.length === prev.length ? prev : next;
       });
+      messageManager.purgeExpired(session).catch(() => {});
     }, 30000);
     return () => clearInterval(cleanupInterval);
-  }, []);
+  }, [session]);
 
   useEffect(() => {
     if (!selectedId || messages.length === 0 || !currentId) return;
@@ -550,7 +623,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
     if (!selectedUser || !currentUser) return;
 
     try {
-      const res = await fetch(`${API}/orbits/send-request`, {
+      const res = await fetch(`${API}/orbits/request`, {
         method: 'POST',
         headers: { ...authHeaders(), 'Content-Type': 'application/json' },
         body: JSON.stringify({ receiverId: selectedUser.id }),
@@ -586,6 +659,13 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
 
         if (res.ok) {
           const data = await res.json();
+          messageManager
+            .applyMeta(session, messageId, {
+              isSavedBySender: data.isSavedBySender,
+              isSavedByReceiver: data.isSavedByReceiver,
+              expiresAt: data.expiresAt ? new Date(data.expiresAt).toISOString() : null,
+            })
+            .catch(() => {});
           setMessages((prev) =>
             prev.map((msg) =>
               msg.id === messageId
@@ -613,20 +693,15 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
               isSeen: target?.isSeen,
             });
           }
-
-          const config = getNotificationConfig(data);
-          showNotification(config.title, data.message, config.type);
         } else {
           const errorData = await res.json();
-          const config = getNotificationConfig(errorData);
-          showNotification(config.title, errorData.message, config.type);
+          console.error('Error updating message:', errorData.message);
         }
       } catch (error) {
         console.error('Error updating message:', error);
-        showNotification('Network Error', 'Failed to update message', 'error');
       }
     },
-    [currentId, setupMessageExpirationTimeout, showNotification]
+    [currentId, session, setupMessageExpirationTimeout]
   );
 
   const handlePermissionChange = useCallback((messageId, downloadStatus) => {
@@ -671,32 +746,29 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
     stopTyping();
 
     try {
-      const res = await fetch(`${API}/messages/send`, {
-        method: 'POST',
-        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          recipientEclipseId: selectedUser.eclipseId,
-          content: messageToSend,
-        }),
+      await messageManager.sendText(session, {
+        recipientEclipseId: selectedUser.eclipseId,
+        text: messageToSend,
       });
-
-      const data = await res.json();
       setMessages((prev) => prev.filter((msg) => msg.id !== optimisticMessage.id));
-
-      if (!res.ok) {
-        console.error('Failed to send message:', data.message);
-        const config = getNotificationConfig(data);
-        showNotification(config.title, data.message, config.type);
-        setMessage(messageToSend);
-      } else {
-        fetchConversation({ silent: true });
-        if (onMessageSent) onMessageSent();
-      }
+      fetchConversation({ silent: true });
+      if (onMessageSent) onMessageSent();
     } catch (error) {
-      console.error('Error sending message:', error);
       setMessages((prev) => prev.filter((msg) => msg.id !== optimisticMessage.id));
       setMessage(messageToSend);
-      showNotification('Network Error', 'Failed to send message', 'error');
+      if (error?.status || error instanceof MessageError) {
+        const config = getNotificationConfig(error);
+        showNotification(config.title, error.message, config.type);
+        if (error.type === 'identity_changed') {
+          identityManager
+            .check(session, selectedUser.eclipseId)
+            .then((result) => setTrust({ state: result.state, verified: result.verified }))
+            .catch(() => {});
+        }
+      } else {
+        console.error('Error sending message:', error);
+        showNotification('Network Error', 'Failed to send message', 'error');
+      }
     } finally {
       setIsSending(false);
       requestAnimationFrame(() => textareaRef.current?.focus());
@@ -779,10 +851,20 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
     );
   }
 
-  const canSend = message.trim() && !isSending && relationshipStatus === 'friends';
+  const canSend = message.trim() && !isSending && relationshipStatus === 'friends' && trust.state !== 'changed';
+  const savedCount = messages.filter((msg) => msg.isSavedBySender || msg.isSavedByReceiver).length;
+  const lockLabel =
+    trust.state === 'changed'
+      ? 'Security code changed'
+      : trust.state === 'verified'
+      ? 'End-to-end encrypted and verified'
+      : 'End-to-end encrypted';
+  const LockIcon = trust.state === 'changed' ? TriangleAlert : trust.state === 'verified' ? ShieldCheck : Lock;
 
   const placeholder =
-    relationshipStatus === 'none'
+    trust.state === 'changed'
+      ? 'Review the new security code to keep messaging.'
+      : relationshipStatus === 'none'
       ? `Send an orbit request to ${selectedUser.displayName} to start messaging...`
       : relationshipStatus === 'pending_sent'
       ? `Waiting for ${selectedUser.displayName} to accept your orbit request...`
@@ -798,9 +880,44 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
       }}
     >
       <div className="chat-header">
-        <Avatar user={selectedUser} size="size-9" />
+        <button
+          type="button"
+          className="shrink-0 cursor-pointer rounded-full"
+          onClick={openPanel}
+          aria-label={`Open contact info for ${selectedUser.displayName}`}
+        >
+          <ProtectedContent
+            children={<Avatar user={selectedUser} size="size-9" />}
+          />
+        </button>
         <div className="min-w-0 flex-1">
-          <h3 className="truncate text-title-3">{selectedUser.displayName}</h3>
+          <div className="flex min-w-0 items-center gap-1">
+            <h3 className="min-w-0 text-title-3">
+              <button type="button" className="block max-w-full cursor-pointer truncate rounded-sm text-left" onClick={openPanel}>
+                {selectedUser.displayName}
+              </button>
+            </h3>
+            <button
+              type="button"
+              className={`group flex shrink-0 cursor-pointer items-center rounded-md p-1 transition-colors ${
+                trust.state === 'changed'
+                  ? 'text-warning hover:bg-warning-soft'
+                  : 'text-fg-muted hover:bg-accent-soft hover:text-accent-text focus-visible:bg-accent-soft focus-visible:text-accent-text'
+              }`}
+              onClick={openPanel}
+              aria-label={`${lockLabel}. Open security details`}
+            >
+              <LockIcon size={14} strokeWidth={1.5} aria-hidden="true" />
+              <span
+                className="grid grid-cols-[0fr] transition-[grid-template-columns] duration-200 ease-enter group-hover:grid-cols-[1fr] group-focus-visible:grid-cols-[1fr]"
+                aria-hidden="true"
+              >
+                <span className="overflow-hidden whitespace-nowrap">
+                  <span className="pl-1.5 pr-0.5 text-caption">{lockLabel}</span>
+                </span>
+              </span>
+            </button>
+          </div>
           <p className="flex items-center gap-1.5 text-caption text-fg-muted">
             <span className={`status ${statusDotClass(userStatus)}`} aria-hidden="true" />
             {getStatusText(userStatus)}
@@ -818,6 +935,21 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
           </button>
         </div>
       </div>
+
+      {trust.state === 'changed' && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 border-b border-line bg-warning-soft px-4 py-2.5 text-caption text-fg"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <TriangleAlert size={16} strokeWidth={1.5} className="shrink-0 text-warning" aria-hidden="true" />
+            <span className="truncate">Your security code with {selectedUser.displayName} changed.</span>
+          </span>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={openPanel}>
+            Review
+          </button>
+        </div>
+      )}
 
       <div
         className="thread-scroll min-h-0 flex-1"
@@ -917,6 +1049,17 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent }) => {
           setFileUploadOpen(false);
         }}
       />
+      {panelOpen && (
+        <ContactInfoPanel
+          user={selectedUser}
+          session={session}
+          statusText={getStatusText(userStatus)}
+          statusDotClass={statusDotClass(userStatus)}
+          savedCount={savedCount}
+          onTrustChange={setTrust}
+          onClose={closePanel}
+        />
+      )}
       <NotificationModal
         isOpen={notification.isOpen}
         onClose={closeNotification}

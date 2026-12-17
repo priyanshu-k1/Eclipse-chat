@@ -25,6 +25,7 @@ const DevicesPanel = ({ isOpen }) => {
       setLoading(false);
     }
   }, []);
+
   useEffect(() => {
     if (!isOpen) return undefined;
     let stopped = false;
@@ -147,7 +148,7 @@ const DevicesPanel = ({ isOpen }) => {
                       )}
                       <button
                         type="button"
-                        className="btn btn-destructive btn-sm flex-1"
+                        className="btn btn-ghost btn-sm flex-1"
                         disabled={busyId === device.deviceId}
                         onClick={() => act(device.deviceId, () => deviceManager.removeDevice(token(), device.deviceId), "Device removed.")}
                       >
@@ -187,7 +188,7 @@ const DevicesPanel = ({ isOpen }) => {
                             </button>
                             <button
                               type="button"
-                              className="btn btn-destructive btn-sm"
+                              className="btn btn-ghost btn-sm"
                               disabled={busyId === device.deviceId}
                               onClick={() => act(device.deviceId, () => deviceManager.removeDevice(token(), device.deviceId), "Device removed.")}
                             >
@@ -195,7 +196,7 @@ const DevicesPanel = ({ isOpen }) => {
                             </button>
                           </span>
                         ) : (
-                          <button type="button" className="btn btn-destructive btn-sm" onClick={() => setConfirmId(device.deviceId)}>
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmId(device.deviceId)}>
                             Remove
                           </button>
                         ))}

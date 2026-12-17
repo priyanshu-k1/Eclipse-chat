@@ -1,4 +1,3 @@
-// Main-thread handle to the crypto worker. Usage: await cryptoApi.getLocal(userId)
 let worker = null;
 let nextId = 1;
 const pending = new Map();

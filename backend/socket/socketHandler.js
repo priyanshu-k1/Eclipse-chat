@@ -7,6 +7,8 @@ const findUserByEclipseId = require('../utils/findUserByEclipseId');
 let ioInstance = null;
 const getSocketIO = () => ioInstance;
 
+const SETTABLE_STATUSES = new Set(['online', 'idle', 'away']);
+
 function generateRoomId(eclipseId1, eclipseId2) {
   return [eclipseId1, eclipseId2].sort().join('_');
 }
@@ -73,8 +75,6 @@ const initializeSocket = (server) => {
       socket.userId = user._id.toString();
       socket.eclipseId = user.eclipseId;
       socket.username = user.username;
-      // Device this session is bound to (set by POST /api/e2ee/devices or /devices/bind).
-      // Connect the socket AFTER binding, or reconnect once it is bound.
       socket.deviceId = user.tokens?.[0]?.deviceId || null;
       next();
     } catch (error) {
@@ -85,18 +85,43 @@ const initializeSocket = (server) => {
   io.on('connection', (socket) => {
     const { eclipseId, username } = socket;
     socket.join(`user_${eclipseId}`);
-    // Per-device room: E2EE envelopes are delivered here, one ciphertext per device.
     if (socket.deviceId) socket.join(`device_${socket.deviceId}`);
 
-    socket.on('user_authenticated', () => {
+    const markOnline = () => {
+      const existing = onlineUsers.get(eclipseId);
+      if (existing) {
+        existing.socketIds.add(socket.id);
+        existing.lastSeen = new Date();
+        if (existing.status !== 'online') {
+          existing.status = 'online';
+          socket.broadcast.emit('user_status_update', statusPayload(eclipseId, username, 'online'));
+        }
+        return;
+      }
+
       onlineUsers.set(eclipseId, {
-        socketId: socket.id,
+        socketIds: new Set([socket.id]),
         username,
         status: 'online',
         lastSeen: new Date()
       });
       socket.broadcast.emit('user_status_update', statusPayload(eclipseId, username, 'online'));
+    };
+
+    markOnline();
+    socket.emit('online_users_list', listOnlineUsers());
+
+    socket.on('user_authenticated', () => {
+      markOnline();
       socket.emit('online_users_list', listOnlineUsers());
+    });
+
+    socket.on('check_user_status', (data) => {
+      const target = data?.eclipseId;
+      if (typeof target !== 'string' || !target) return;
+
+      const entry = onlineUsers.get(target);
+      socket.emit('user_status_update', statusPayload(target, entry?.username || '', entry ? entry.status : 'offline'));
     });
 
     socket.on('join_room', async (roomId) => {
@@ -145,6 +170,8 @@ const initializeSocket = (server) => {
     });
 
     socket.on('change_status', (newStatus) => {
+      if (!SETTABLE_STATUSES.has(newStatus)) return;
+
       const userData = onlineUsers.get(eclipseId);
       if (!userData) return;
 
@@ -171,7 +198,11 @@ const initializeSocket = (server) => {
     socket.on('user_activity', () => updateUserActivity(eclipseId));
 
     socket.on('disconnect', () => {
-      if (onlineUsers.get(eclipseId)?.socketId !== socket.id) return;
+      const userData = onlineUsers.get(eclipseId);
+      if (!userData) return;
+
+      userData.socketIds.delete(socket.id);
+      if (userData.socketIds.size > 0) return;
 
       onlineUsers.delete(eclipseId);
       socket.broadcast.emit('user_status_update', statusPayload(eclipseId, username, 'offline'));

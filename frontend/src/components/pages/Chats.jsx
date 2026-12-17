@@ -8,6 +8,8 @@ import UserMenuModal from "../ui/UserMenuModal";
 import UserSearch from "../ui/UserSearch";
 import ConnectionRequestsModal from "./ConnectionRequestsModal";
 import MessageArea from "./MessageArea";
+import { messageManager, useDevice } from "../../crypto/index.js";
+import ProtectedContent from "../ui/ProtectedContent.jsx";
 import logo from "../../assets/favicon.svg"
 
 const API_URL = `${import.meta.env.VITE_API_URL || "http://localhost:5001"}/api`;
@@ -93,7 +95,7 @@ const ConversationRow = ({ conversation, selected, unread, onSelect, onMenu }) =
         onClick={() => onSelect(conversation)}
         onContextMenu={(event) => onMenu(event, conversation)}
       >
-        <Avatar person={otherUser} />
+        <ProtectedContent children={ <Avatar person={otherUser} />}/>
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline justify-between gap-2">
             <span className={`truncate text-sm ${unread ? "font-semibold" : "font-medium"}`}>
@@ -137,8 +139,9 @@ const Chats = () => {
   const [connectionsError, setConnectionsError] = useState(false);
   const searchRef = useRef(null);
   const dialogRef = useRef(null);
-  const chatEntryRef = useRef(false);
-  const hasChat = Boolean(selectedUser);
+  const device = useDevice();
+  const deviceId = device?.deviceId;
+  const session = useMemo(() => ({ token: localStorage.getItem("token"), deviceId }), [deviceId]);
 
   const fetchReadStatus = useCallback(async () => {
     try {
@@ -151,6 +154,7 @@ const Chats = () => {
 
   const fetchConversations = useCallback(async () => {
     try {
+      await messageManager.syncInbox(session).catch(() => 0);
       const res = await api("/messages/conversations");
       if (!res.ok) return [];
       const data = await res.json();
@@ -163,13 +167,21 @@ const Chats = () => {
             ? { ...lastMessage, messageId: lastMessage._id || lastMessage.id }
             : null,
         }));
+      const encrypted = list.filter((item) => item.lastMessage?.e2ee);
+      const texts = await messageManager.previews(
+        session,
+        encrypted.map((item) => String(item.lastMessage.messageId))
+      );
+      encrypted.forEach((item) => {
+        item.lastMessage.content = texts[String(item.lastMessage.messageId)] || "New message";
+      });
       setConversations((previous) => (JSON.stringify(previous) === JSON.stringify(list) ? previous : list));
       return list;
     } catch (error) {
       console.error("Error fetching conversations:", error);
       return [];
     }
-  }, []);
+  }, [session]);
 
   const fetchPendingCount = useCallback(async () => {
     try {
@@ -252,29 +264,6 @@ const Chats = () => {
     if (removing) dialogRef.current?.showModal();
     else dialogRef.current?.close();
   }, [removing]);
-
-  useEffect(() => {
-    if (hasChat) {
-      if (chatEntryRef.current) return;
-      if (!window.matchMedia("(max-width: 767px)").matches) return;
-      window.history.pushState({ ...window.history.state, eclipseChat: true }, "");
-      chatEntryRef.current = true;
-    } else if (chatEntryRef.current) {
-      chatEntryRef.current = false;
-      window.history.back();
-    }
-  }, [hasChat]);
-
-  useEffect(() => {
-    const handlePopState = () => {
-      if (!chatEntryRef.current) return;
-      chatEntryRef.current = false;
-      setSelectedUser(null);
-      fetchConversations();
-    };
-    window.addEventListener("popstate", handlePopState);
-    return () => window.removeEventListener("popstate", handlePopState);
-  }, [fetchConversations]);
 
   const isUnread = useCallback(
     ({ id, lastMessage }) =>
@@ -521,6 +510,7 @@ const Chats = () => {
               fetchConversations();
             }}
             onMessageSent={handleMessageSent}
+            onMessageReceived={fetchConversations}
             onMessageRead={updateReadStatus}
           />
         </main>
