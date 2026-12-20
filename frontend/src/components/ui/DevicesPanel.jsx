@@ -136,10 +136,10 @@ const DevicesPanel = ({ isOpen }) => {
                       {device.safety}
                     </p>
                     <div className="mt-3 flex gap-2">
-                      {data.canApprove && (
+                      {!data.canApprove && (
                         <button
                           type="button"
-                          className="btn btn-sm flex-1"
+                          className="flex-1 bg-accent rounded-2xl"
                           disabled={busyId === device.deviceId}
                           onClick={() => act(device.deviceId, () => deviceManager.approveDevice(token(), device), "Device approved.")}
                         >

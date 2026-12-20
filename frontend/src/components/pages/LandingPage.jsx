@@ -757,14 +757,14 @@ const footerColumns = [
 const Footer = () => (
   <footer className="border-t border-line">
     <div className="mx-auto grid max-w-6xl grid-cols-2 gap-x-6 gap-y-10 px-4 py-12 sm:px-5 sm:py-14 md:grid-cols-[1.5fr_repeat(3,1fr)]">
-      <Reveal from="left" className="col-span-2 md:col-span-1">
+      <div from="left" className="col-span-2 md:col-span-1">
         <Logo />
         <p className="mt-4 max-w-xs text-body text-fg-muted">
           Private messaging with end-to-end encryption, disappearing messages and zero tracking.
         </p>
-      </Reveal>
+      </div>
       {footerColumns.map((col, i) => (
-        <Reveal key={col.title} from="right" delay={i * 0.08}>
+        <div key={col.title} from="right" delay={i * 0.08}>
           <p className="text-label">{col.title}</p>
           <ul className="mt-4 space-y-2.5">
             {col.links.map((l) => (
@@ -775,7 +775,7 @@ const Footer = () => (
               </li>
             ))}
           </ul>
-        </Reveal>
+        </div>
       ))}
     </div>
     <div className="border-t border-line">

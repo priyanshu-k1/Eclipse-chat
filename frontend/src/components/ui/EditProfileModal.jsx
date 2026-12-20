@@ -3,9 +3,9 @@
 import { useState, useEffect } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { Eye, EyeOff, TriangleAlert, CircleAlert, Check } from 'lucide-react';
+import EclipseBanner from './EclipseBanner';
 
 
-const BANNER_URL = 'https://res.cloudinary.com/dpmflnpcd/image/upload/v1797097847/21894134_2111.w030.n002.246B.p1.246_fusrqj.jpg';
 const FONTS = ['Montserrat', 'Roboto', 'OpenSans', 'Lato', 'SourceSansPro', 'Raleway', 'Ubuntu', 'PTSans', 'Oswald', 'NotoSans'];
 const PASSWORDS = [['current', 'currentPassword', 'Current password'], ['new', 'newPassword', 'New password'], ['confirm', 'confirmPassword', 'Confirm new password']];
 
@@ -229,7 +229,7 @@ const EditProfileModal = ({ isOpen, onClose, user, onUpdateProfile }) => {
     <MotionConfig reducedMotion="user">
       <div className="pb-6">
         <div className="relative h-36 bg-surface sm:h-44">
-          <img src={BANNER_URL} alt="" className="h-full w-full object-cover" />
+          <EclipseBanner />
         </div>
 
         <div className="px-6">
