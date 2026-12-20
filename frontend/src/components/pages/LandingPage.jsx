@@ -751,7 +751,7 @@ const Ledger = () => (
 
 const footerColumns = [
   { title: "Product", links: ["Features", "Security"] },
-  { title: "Legal", links: ["Privacy policy", "Terms of service"] },
+  { title: "Legal", links: ["privacy-policy", "terms-of-service"] },
 ];
 
 const Footer = () => (

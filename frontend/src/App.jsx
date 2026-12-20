@@ -8,6 +8,8 @@ import Chats from './components/pages/Chats.jsx';
 import NotFound from './components/pages/NotFound.jsx';
 import LoadingPage from './components/pages/LoadingPage.jsx';
 import DeviceGate from './components/pages/DeviceGate.jsx';
+import PrivacyPolicy from './components/pages/PrivacyPolicy';
+import TermsOfService from './components/pages/TermsOfService';
 
 
 function App() {
@@ -19,6 +21,8 @@ function App() {
         <Route path="/signup" element={<SignUp />} />
         <Route path="/login" element={<Login />} />
         <Route path="/chats" element={<DeviceGate><Chats/></DeviceGate>} />
+        <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+        <Route path="/terms-of-service" element={<TermsOfService />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
     </Router>
