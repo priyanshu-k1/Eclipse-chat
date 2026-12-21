@@ -11,7 +11,8 @@ import {
   Trash2,
   FileText,
   BookText,
-  ShieldCheck
+  ShieldCheck,
+  Terminal
 } from "lucide-react";
 
 import DeleteAccountModal from "../ui/DeleteAccountModal";
@@ -20,6 +21,7 @@ import SessionManagementModal from "../ui/SessionManagementModal";
 import DevicesPanel from "../ui/DevicesPanel";
 import LegalitiesModal from "../ui/LegalitiesModal";
 import ThemeToggle from "../ui/ThemeToggle";
+import DeveloperInfo from "../ui/DeveloperInfo";
 
 const API_BASE =  import.meta.env.VITE_API_URL ||  "http://localhost:5001/api";
 
@@ -56,6 +58,9 @@ const VIEW_TITLES = {
   terms: "Terms of service",
   privacy: "Privacy policy",
   delete: "Delete account",
+  helpsupport: "Help & support",
+  Developer : "Developer details",
+
 };
 
 const GROUPS = [
@@ -87,6 +92,12 @@ const GROUPS = [
       },
     ],
   },
+  {
+    title: "More from Eclipse",
+    items: [
+      { id: "Developer", title: "Developer details", description: "Get in touch with the developer.", Icon: Terminal },
+    ],
+  }
 ];
 
 const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAccount }) => {
@@ -263,9 +274,15 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
               className={`${view === "home" || view === "logout" ? "flex" : "hidden"} min-h-0 w-full flex-col md:flex md:w-[20rem] md:shrink-0 md:border-r md:border-line`}
             >
               <div className="flex items-center gap-4 px-6 pb-4 pt-6">
-                <div className="avatar h-16 w-16 shrink-0 text-title-3">
+               <div className="avatar h-16 w-16 shrink-0 text-title-3 select-none">
                   {propUser?.avatar ? (
-                    <img src={propUser.avatar} alt="" className="h-full w-full object-cover" />
+                    <img
+                      src={propUser.avatar}
+                      alt=""
+                      draggable={false}
+                      onDragStart={(e) => e.preventDefault()}
+                      className="h-full w-full object-cover select-none pointer-events-none"
+                    />
                   ) : (
                     <span aria-hidden="true">{getInitials(propUser?.displayName)}</span>
                   )}
@@ -389,6 +406,7 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
                 <SessionManagementModal isOpen={view === "sessions"} onClose={() => setView("home")} />
                 <DevicesPanel isOpen={view === "devices"} />
                 <LegalitiesModal isOpen={view === "terms" || view === "privacy"} type={view === "privacy" ? "privacy" : "terms"} />
+                <DeveloperInfo isOpen={view === "Developer"} />
                 <DeleteAccountModal
                   isOpen={view === "delete"}
                   onClose={() => setView("home")}

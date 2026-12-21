@@ -49,9 +49,14 @@ const Avatar = ({ person, size = "w-10" }) => {
   const [failedSrc, setFailedSrc] = useState(null);
   const name = person?.displayName || "User";
   return (
-    <div className={`${size} aspect-square shrink-0 overflow-hidden rounded-full bg-selected grid place-items-center text-sm font-medium`}>
+    <div className={`${size} aspect-square shrink-0 overflow-hidden rounded-full bg-selected grid place-items-center text-sm font-medium user-select-none`}>
       {person?.avatar && failedSrc !== person.avatar ? (
-        <img src={person.avatar} alt="" className="h-full w-full object-cover" onError={() => setFailedSrc(person.avatar)} />
+        <img src={person.avatar} alt="" 
+          draggable={false}
+          onDragStart={(e) => e.preventDefault()}
+          className="h-full w-full object-cover select-none pointer-events-none"
+          onError={() => setFailedSrc(person.avatar)}
+        />
       ) : (
         <span aria-hidden="true">{name.charAt(0).toUpperCase()}</span>
       )}

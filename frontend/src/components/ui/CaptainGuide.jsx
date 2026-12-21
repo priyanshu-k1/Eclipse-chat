@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import captainFallback from "../../assets/captain.svg";
+import captainFallback from "../../assets/captain.webp";
 
 const INTRO = "Hi, I am Captain Priyanshu. I am here to guide you in this space.";
 
@@ -107,7 +107,7 @@ const CaptainGuide = () => {
         aria-labelledby="captain-title"
         onClose={() => setOpen(false)}
       >
-        <div className="modal-box flex h-[36rem] max-h-[90dvh] w-full max-w-[45rem]! flex-col overflow-hidden rounded-t-xl border border-line bg-bg p-0 text-fg shadow-dialog sm:rounded-xl">
+        <div className="modal-box flex h-144 max-h-[90dvh] w-full max-w-180! flex-col overflow-hidden rounded-t-xl border border-line bg-bg p-0 text-fg shadow-dialog sm:rounded-xl">
           <header className="flex items-center gap-3 border-b border-line bg-surface px-4 py-3">
             <img
               src={expressionImage(expression)}
