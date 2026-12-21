@@ -7,7 +7,7 @@ const API_BASE = `${import.meta.env.VITE_API_URL || "http://localhost:5001"}/api
 
 const TABS = [
   { key: "requests", label: "Requests" },
-  { key: "connections", label: "Connections" },
+  { key: "connections", label: "Orbit" },
   { key: "declined", label: "Declined" },
 ];
 
@@ -17,7 +17,6 @@ const EMPTY_COPY = {
   declined: "No declined requests.",
 };
 
-/* Brand mark: a copper disc partly covered by a second disc (design.md 12.2). */
 const BrandMark = ({ size = 32, className = "" }) => {
   const maskId = useId();
   return (
@@ -150,8 +149,6 @@ const ConnectionRequestsModal = ({ isOpen, onClose }) => {
       loadAll();
     }
   }, [isOpen, loadAll]);
-
-  // Focus the close button on open; Escape closes the confirmation first, then the modal.
   useEffect(() => {
     if (!isOpen) return;
     closeRef.current?.focus();
@@ -278,7 +275,7 @@ const ConnectionRequestsModal = ({ isOpen, onClose }) => {
           <Person key={user.id} user={user}>
             <button
               type="button"
-              className="btn btn-ghost btn-sm shrink-0"
+              className="flex gap-2 shrink-0 hover:text-danger focus:text-danger focus:outline-none"
               onClick={() => setConfirmRemove(user)}
               disabled={!!busy}
               aria-busy={busy === "remove"}
@@ -316,20 +313,20 @@ const ConnectionRequestsModal = ({ isOpen, onClose }) => {
   return (
     <>
       <div
-        className="modal modal-open modal-bottom !bg-scrim sm:modal-middle"
+        className="modal modal-open modal-bottom bg-scrim! sm:modal-middle"
         onMouseDown={(e) => e.target === e.currentTarget && onClose()}
       >
         <div
           role="dialog"
           aria-modal="true"
           aria-labelledby={titleId}
-          className="modal-box anim-dialog flex max-h-[90dvh] w-full max-w-[35rem] flex-col overflow-hidden rounded-b-none rounded-t-xl border border-line bg-elevated p-0 text-fg shadow-dialog sm:rounded-xl"
+          className="modal-box anim-dialog flex max-h-[90dvh] w-full max-w-140 flex-col overflow-hidden rounded-b-none rounded-t-xl border border-line bg-elevated p-0 text-fg shadow-dialog sm:rounded-xl"
         >
           {/* Header */}
           <div className="flex items-start justify-between gap-4 px-6 pt-6">
             <div className="min-w-0">
               <h2 id={titleId} className="text-title-2 text-fg">
-                Connections
+                Your <span className="font-bold text-accent">Orbit</span>
               </h2>
               <p className="text-body text-fg-muted">Manage who can message you.</p>
             </div>
@@ -383,16 +380,16 @@ const ConnectionRequestsModal = ({ isOpen, onClose }) => {
             role="tabpanel"
             id={`panel-${activeTab}`}
             aria-labelledby={`tab-${activeTab}`}
-            className="flex min-h-[20rem] flex-1 flex-col overflow-y-auto p-3 pb-safe"
+            className="flex min-h-80 flex-1 flex-col overflow-y-auto p-3 pb-safe"
           >
             {actionError && (
-              <div role="alert" className="banner mb-2 !bg-danger-soft !text-fg">
+              <div role="alert" className="banner mb-2 bg-danger-soft! text-fg!">
                 <CircleAlert size={16} strokeWidth={1.5} className="shrink-0 text-danger" aria-hidden="true" />
                 <span>{actionError}</span>
               </div>
             )}
             {loadError && !loading && (
-              <div role="alert" className="banner mb-2 !bg-danger-soft !text-fg">
+              <div role="alert" className="banner mb-2 bg-danger-soft! text-fg!">
                 <CircleAlert size={16} strokeWidth={1.5} className="shrink-0 text-danger" aria-hidden="true" />
                 <span>Couldn't load everything.</span>
                 <button
@@ -408,24 +405,22 @@ const ConnectionRequestsModal = ({ isOpen, onClose }) => {
           </div>
         </div>
       </div>
-
-      {/* Remove confirmation (design.md 7.5: focus lands on the safer action) */}
       {confirmRemove && (
         <div
-          className="modal modal-open !z-[1100] !bg-scrim"
+          className="modal modal-open z-1100! bg-scrim!"
           onMouseDown={(e) => e.target === e.currentTarget && setConfirmRemove(null)}
         >
           <div
             role="alertdialog"
             aria-modal="true"
             aria-labelledby={`${titleId}-confirm`}
-            className="modal-box anim-dialog w-full max-w-[25rem] rounded-xl border border-line bg-elevated p-6 text-fg shadow-dialog"
+            className="modal-box anim-dialog w-full max-w-100 rounded-xl border border-line bg-elevated p-6 text-fg shadow-dialog"
           >
             <h3 id={`${titleId}-confirm`} className="text-title-2 text-fg">
               Remove {confirmRemove.displayName || "this connection"}?
             </h3>
             <p className="mt-2 text-body text-fg-muted">
-              You'll no longer be connected. To message each other again, you'll need to send a new request.
+              You'll no longer be connected. To message each other again, you'll need to send a new orbit request.
             </p>
             <div className="dialog-actions">
               <button

@@ -11,6 +11,9 @@ const LINES = 22;
 const STEP = 6;
 const DURATION = 20;
 const TIMES = [0, 0.22, 0.32, 0.5, 0.72, 0.82, 1];
+const TEXT_X = 200;
+const TITLE = 'Eclipse Chat';
+const TAGLINE = 'End-to-end encrypted. Zero tracking.';
 
 const CRATERS = [
   { x: -16, y: -14, r: 7 },
@@ -45,7 +48,8 @@ const EclipseBanner = ({ className = '' }) => {
       viewBox={`0 0 ${W} ${H}`}
       preserveAspectRatio="xMidYMid slice"
       className={`block h-full w-full ${className}`}
-      aria-hidden="true"
+      role="img"
+      aria-label={`${TITLE}. ${TAGLINE}`}
     >
       <rect width={W} height={H} className="fill-surface" />
 
@@ -74,6 +78,38 @@ const EclipseBanner = ({ className = '' }) => {
           <circle key={`${c.x}-${c.y}`} cx={CX + c.x} cy={CY + c.y} r={c.r} className="fill-selected" opacity="0.7" />
         ))}
         <circle cx={CX} cy={CY} r={MOON_R} fill="none" strokeWidth="1" className="stroke-control" opacity="0.4" />
+      </motion.g>
+
+      <motion.g
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.6, ease: [0.2, 0, 0, 1] }}
+      >
+        <text
+          x={TEXT_X}
+          y="90"
+          fontSize="44"
+          fontWeight="600"
+          strokeWidth="10"
+          strokeLinejoin="round"
+          paintOrder="stroke"
+          style={{ letterSpacing: '-0.02em' }}
+          className="fill-fg stroke-surface font-sans"
+        >
+          {TITLE}
+        </text>
+        <text
+          x={TEXT_X + 2}
+          y="118"
+          fontSize="15"
+          fontWeight="400"
+          strokeWidth="8"
+          strokeLinejoin="round"
+          paintOrder="stroke"
+          className="fill-fg-muted stroke-surface font-sans"
+        >
+          {TAGLINE}
+        </text>
       </motion.g>
     </svg>
   );

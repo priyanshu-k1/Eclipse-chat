@@ -17,7 +17,7 @@ const EASE = [0.2, 0, 0, 1];
 const TABS = [
   { id: "all", label: "All" },
   { id: "unread", label: "Unread" },
-  { id: "connections", label: "Connections" },
+  { id: "connections", label: "Orbit" },
 ];
 
 const api = (path, { body, method = "GET" } = {}) =>
@@ -448,11 +448,11 @@ const Chats = () => {
           <div className="min-h-0 flex-1 overflow-y-auto p-2" onScroll={() => setMenu(null)}>
             {tab === "connections" && connectionsError ? (
               <div className="space-y-3 py-16 text-center">
-                <p role="alert" className="text-sm text-muted">Couldn’t load your connections.</p>
+                <p role="alert" className="text-sm text-muted">Couldn’t load your orbit.</p>
                 <button type="button" className="btn btn-primary btn-sm" onClick={fetchConnections}>Try again</button>
               </div>
             ) : tab === "connections" && !connections ? (
-              <p role="status" className="py-16 text-center text-sm text-muted">Loading connections…</p>
+              <p role="status" className="py-16 text-center text-sm text-muted">Loading your orbit…</p>
             ) : conversationsLoading ? (
               <motion.div
                 role="status"
@@ -540,7 +540,7 @@ const Chats = () => {
                   setRemoving(menu.conversation);
                 }}
               >
-                <UserMinus size={16} strokeWidth={1.5} /> Remove connection
+                <UserMinus size={16} strokeWidth={1.5} /> Remove  from orbit
               </button>
             </li>
           </motion.ul>
@@ -549,9 +549,9 @@ const Chats = () => {
 
       <dialog ref={dialogRef} className="modal modal-bottom font-sans sm:modal-middle" onClose={() => setRemoving(null)}>
         <div className="modal-box max-w-100 border border-line bg-elevated text-base-content">
-          <h2 className="text-xl font-semibold">Remove connection?</h2>
+          <h2 className="text-xl font-semibold">Remove from orbit?</h2>
           <p className="mt-2 text-sm text-muted">
-            {removing?.otherUser.displayName || "This person"} will be removed from your connections.
+            {removing?.otherUser.displayName || "This person"} will be removed from your orbit.
           </p>
           {removeError && <p role="alert" className="mt-3 text-[13px] text-error">{removeError}</p>}
           <div className="modal-action">

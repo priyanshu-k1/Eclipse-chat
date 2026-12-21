@@ -95,6 +95,8 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
   const titleId = useId();
   const closeRef = useRef(null);
   const cancelLogoutRef = useRef(null);
+  const historyDepthRef = useRef(0);
+  const skipPopRef = useRef(false);
   const [wasOpen, setWasOpen] = useState(isOpen);
 
   if (wasOpen !== isOpen) {
@@ -102,6 +104,36 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
     setView("home");
     setCopied(false);
   }
+
+  const historyDepth = !isOpen ? 0 : view === "home" ? 1 : 2;
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (skipPopRef.current) {
+        skipPopRef.current = false;
+        return;
+      }
+      if (historyDepthRef.current === 0) return;
+      historyDepthRef.current -= 1;
+      if (view !== "home") setView("home");
+      else onClose();
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [onClose, view]);
+
+  useEffect(() => {
+    const current = historyDepthRef.current;
+    if (historyDepth > current) {
+      for (let depth = current + 1; depth <= historyDepth; depth += 1) {
+        window.history.pushState({ ...window.history.state, userMenuDepth: depth }, "");
+      }
+    } else if (historyDepth < current && window.history.state?.userMenuDepth) {
+      skipPopRef.current = true;
+      window.history.go(historyDepth - current);
+    }
+    historyDepthRef.current = historyDepth;
+  }, [historyDepth]);
 
   useEffect(() => {
     if (!isOpen) return;

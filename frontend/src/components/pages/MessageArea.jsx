@@ -11,6 +11,7 @@ import ContactInfoPanel from '../ui/ContactInfoPanel.jsx';
 import { MessageError, identityManager, messageManager, useDevice } from '../../crypto/index.js';
 import ProtectedContent from '../ui/ProtectedContent.jsx';
 import EmojiTray from '../ui/EmojiTray.jsx';
+import CaptainGuide from '../ui/CaptainGuide.jsx';
 import { convertTypedShortcode, findShortcodeQuery, replaceShortcodes, searchEmojis } from '../../utils/emoji.js';
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001';
 const API = `${API_URL}/api`;
@@ -977,13 +978,14 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
 
   if (!selectedUser) {
     return (
-      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-bg text-fg">
+      <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col bg-bg text-fg">
         <AccountOverview
           currentUser={currentUser}
           accountStats={accountStats}
           onlineUsers={onlineUsers}
           connections={connections}
         />
+        <CaptainGuide />
         <NotificationModal
           isOpen={notification.isOpen}
           onClose={closeNotification}
