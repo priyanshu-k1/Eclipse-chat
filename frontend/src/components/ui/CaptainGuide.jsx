@@ -92,8 +92,8 @@ const CaptainGuide = () => {
     <>
       <button
         type="button"
-        className="hidden overflow-hidden rounded-full border border-line bg-surface p-0 transition-colors hover:border-control md:block"
-        style={{ position: "fixed", right: 20, bottom: 20, zIndex: 10, width: 48, height: 48 }}
+        className="bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 block overflow-hidden rounded-full border border-line bg-surface p-0 transition-colors hover:border-control md:bottom-5 md:right-5"
+        style={{ position: "fixed", zIndex: 10, width: 48, height: 48 }}
         aria-label="Talk to Captain Priyanshu"
         title="Captain Priyanshu"
         onClick={openGuide}
@@ -131,7 +131,6 @@ const CaptainGuide = () => {
                   <span className="sr-only">{INTRO}</span>
                   <span aria-hidden="true">
                     {INTRO.slice(0, typed)}
-                    {/* keeps the bubble at its final size while the text types in */}
                     <span className="invisible">{INTRO.slice(typed)}</span>
                   </span>
                 </p>
@@ -162,14 +161,13 @@ const CaptainGuide = () => {
             </div>
           </div>
 
-          <footer className="flex items-center gap-2 border-t border-line bg-surface px-4 py-3">
+          <footer className="flex items-center gap-2 border-t border-line bg-surface px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             <p className="mr-auto text-caption text-fg-muted">{shown} of {GUIDE.length}</p>
             {finished ? (
               <button type="button" className="btn btn-ghost" onClick={restart}>Replay</button>
             ) : (
               <button type="button" className="btn btn-ghost" onClick={skip}>Show all</button>
             )}
-            {/* one button element, so keyboard focus stays put between messages */}
             <button
               type="button"
               className="btn btn-primary min-w-20"

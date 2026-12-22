@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 const usePrefersReducedMotion = () => {
   const [reduced, setReduced] = useState(
@@ -15,60 +15,70 @@ const usePrefersReducedMotion = () => {
   return reduced;
 };
 
-const LINES = ["Think deeply.", "Build deliberately.", "Ship relentlessly."];
+const HEADLINE = "Private by design.";
+const SUN = { x: 458, y: 76, r: 42 };
+const MOON = { x: 455, y: 78.5, r: 41 };
+const EASE = "0.22 1 0.36 1";
 
 const DeveloperCover = ({ className = "" }) => {
   const reduced = usePrefersReducedMotion();
+  const haloId = useId();
 
   return (
     <svg
       viewBox="0 0 640 160"
       preserveAspectRatio="xMidYMid slice"
       role="img"
-      aria-label={LINES.join(" ")}
+      aria-label={HEADLINE}
       className={`text-fg ${className}`}
     >
+      <defs>
+        <radialGradient id={haloId}>
+          <stop offset="0.38" stopColor="var(--accent)" stopOpacity="0.38" />
+          <stop offset="0.55" stopColor="var(--accent)" stopOpacity="0.1" />
+          <stop offset="1" stopColor="var(--accent)" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+
       <rect width="640" height="160" fill="var(--selected)" />
-      <line x1="138" y1="24" x2="138" y2="100" stroke="var(--line)" strokeWidth="1" />
 
-      <g fontFamily="'IBM Plex Mono', ui-monospace, monospace" fontSize="17">
-        {LINES.map((line, i) => (
-          <g key={line}>
-            <text x="126" y={44 + i * 24} textAnchor="end" fill="var(--accent)" fontSize="11" opacity="0.7">
-              {i + 1}
-            </text>
-            <text x="150" y={44 + i * 24} fill="currentColor" fontWeight="500">
-              {line}
-              {i === LINES.length - 1 && (
-                <tspan dx="4" fill="var(--accent)">
-                  _
-                  {!reduced && (
-                    <animate
-                      attributeName="opacity"
-                      values="1;0"
-                      calcMode="discrete"
-                      dur="1.1s"
-                      repeatCount="indefinite"
-                    />
-                  )}
-                </tspan>
-              )}
-            </text>
-          </g>
-        ))}
-      </g>
-
-      <g fill="none" stroke="var(--accent)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M426 44 L398 72 L426 100" />
-        <path d="M506 44 L534 72 L506 100" />
-      </g>
-
-      <circle cx="466" cy="72" r="27" fill="var(--accent)" />
-      <circle cx="476" cy="66" r="26" fill="var(--selected)">
+      <circle cx={SUN.x} cy={SUN.y} r="108" fill={`url(#${haloId})`}>
         {!reduced && (
-          <animate attributeName="cx" values="476;470;476" dur="12s" repeatCount="indefinite" />
+          <animate
+            attributeName="opacity"
+            values="0.2;1"
+            dur="1.8s"
+            calcMode="spline"
+            keyTimes="0;1"
+            keySplines={EASE}
+          />
         )}
       </circle>
+      <circle cx={SUN.x} cy={SUN.y} r={SUN.r} fill="var(--accent)" />
+      <circle cx={MOON.x} cy={MOON.y} r={MOON.r} fill="var(--selected)">
+        {!reduced && (
+          <animate
+            attributeName="cx"
+            values={`${MOON.x - 34};${MOON.x}`}
+            dur="1.8s"
+            calcMode="spline"
+            keyTimes="0;1"
+            keySplines={EASE}
+          />
+        )}
+      </circle>
+
+      <text
+        x="132"
+        y="72"
+        fill="currentColor"
+        fontFamily="'DM Sans', system-ui, sans-serif"
+        fontSize="25"
+        fontWeight="500"
+        letterSpacing="-0.4"
+      >
+        {HEADLINE}
+      </text>
     </svg>
   );
 };
