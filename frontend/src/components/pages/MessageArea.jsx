@@ -1,5 +1,6 @@
 /* eslint-disable react-hooks/set-state-in-effect */
-import React, { useState, useEffect, useRef, useCallback, useMemo, useLayoutEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, useLayoutEffect, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { io } from 'socket.io-client';
 import { Send, ChevronLeft, Lock, MessageSquare, Paperclip, ShieldCheck, Smile, TriangleAlert, X } from 'lucide-react';
 
@@ -21,7 +22,28 @@ const PERMISSION_EVENTS = ['download_permission_request', 'download_permission_r
 const GROUP_GAP_MS = 5 * 60 * 1000;
 const HISTORY_KEY = 'eclipseMessageArea';
 
-const isMobileViewport = () => window.matchMedia('(max-width: 767.98px)').matches;
+const MOBILE_QUERY = '(max-width: 767.98px)';
+
+const isMobileViewport = () => window.matchMedia(MOBILE_QUERY).matches;
+
+const subscribeToViewport = (onChange) => {
+  const query = window.matchMedia(MOBILE_QUERY);
+  query.addEventListener('change', onChange);
+  return () => query.removeEventListener('change', onChange);
+};
+
+const GuideSlot = () => {
+  const isMobile = useSyncExternalStore(subscribeToViewport, isMobileViewport);
+
+  if (!isMobile) return <CaptainGuide />;
+
+  return createPortal(
+    <div className="pointer-events-none fixed inset-x-0 top-0 bottom-[env(safe-area-inset-bottom,0px)] z-20 flex flex-col items-end justify-end p-4 *:pointer-events-auto">
+      <CaptainGuide />
+    </div>,
+    document.body
+  );
+};
 
 const pushChatHistoryEntry = () => {
   window.history.pushState({ ...window.history.state, [HISTORY_KEY]: true }, '');
@@ -985,7 +1007,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
           onlineUsers={onlineUsers}
           connections={connections}
         />
-        <CaptainGuide />
+        <GuideSlot />
         <NotificationModal
           isOpen={notification.isOpen}
           onClose={closeNotification}

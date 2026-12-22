@@ -12,7 +12,8 @@ import {
   FileText,
   BookText,
   ShieldCheck,
-  Terminal
+  Terminal,
+  Bug
 } from "lucide-react";
 
 import DeleteAccountModal from "../ui/DeleteAccountModal";
@@ -22,6 +23,7 @@ import DevicesPanel from "../ui/DevicesPanel";
 import LegalitiesModal from "../ui/LegalitiesModal";
 import ThemeToggle from "../ui/ThemeToggle";
 import DeveloperInfo from "../ui/DeveloperInfo";
+import BugAndReportSection from "../ui/BugAndReportSection";
 
 const API_BASE =  import.meta.env.VITE_API_URL ||  "http://localhost:5001/api";
 
@@ -60,6 +62,7 @@ const VIEW_TITLES = {
   delete: "Delete account",
   helpsupport: "Help & support",
   Developer : "Developer details",
+  BugAndSupport :"Bug report & support",
 
 };
 
@@ -95,6 +98,7 @@ const GROUPS = [
   {
     title: "More from Eclipse",
     items: [
+      { id: "BugAndSupport", title: "Bug report & support", description: "Report bugs and get support.", Icon: Bug },
       { id: "Developer", title: "Developer details", description: "Get in touch with the developer.", Icon: Terminal },
     ],
   }
@@ -418,6 +422,7 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
                   user={propUser}
                   onUpdateProfile={handleUpdateProfile}
                 />
+                <BugAndReportSection isOpen={view === "BugAndSupport"} onClose={() => setView("home")} />
               </div>
             </section>
           </div>
