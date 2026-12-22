@@ -92,8 +92,8 @@ const CaptainGuide = () => {
     <>
       <button
         type="button"
-        className="bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 block overflow-hidden rounded-full border border-line bg-surface p-0 transition-colors hover:border-control md:bottom-5 md:right-5"
-        style={{ position: "fixed", zIndex: 10, width: 48, height: 48 }}
+        className="bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 block size-16 md:size-12 overflow-hidden rounded-full border border-line bg-surface p-0 transition-colors hover:border-control md:bottom-5 md:right-5"
+        style={{ position: "fixed", zIndex: 10 }}
         aria-label="Talk to Captain Priyanshu"
         title="Captain Priyanshu"
         onClick={openGuide}
@@ -107,14 +107,8 @@ const CaptainGuide = () => {
         aria-labelledby="captain-title"
         onClose={() => setOpen(false)}
       >
-        <div className="modal-box flex h-144 max-h-[90dvh] w-full max-w-180! flex-col overflow-hidden rounded-t-xl border border-line bg-bg p-0 text-fg shadow-dialog sm:rounded-xl">
+        <div className="modal-box flex h-[92dvh] max-h-[92dvh] w-full max-w-180! flex-col overflow-hidden rounded-t-xl border border-line bg-bg p-0 text-fg shadow-dialog sm:h-144 sm:max-h-[90dvh] sm:rounded-xl">
           <header className="flex items-center gap-3 border-b border-line bg-surface px-4 py-3">
-            <img
-              src={expressionImage(expression)}
-              alt=""
-              draggable="false"
-              className="size-10 shrink-0 rounded-full bg-selected object-cover object-top md:hidden"
-            />
             <div className="min-w-0 flex-1">
               <h2 id="captain-title" className="text-title-3">Captain Priyanshu</h2>
               <p className="text-caption text-fg-muted">{open && busy ? "Typing…" : "Your guide to Eclipse"}</p>
@@ -124,8 +118,8 @@ const CaptainGuide = () => {
             </button>
           </header>
 
-          <div className="flex min-h-0 flex-1">
-            <div ref={scrollRef} className="min-w-0 flex-1 overflow-y-auto p-4" role="log" aria-live="polite">
+          <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+            <div ref={scrollRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4" role="log" aria-live="polite">
               <div className="msg-group min-h-full justify-end" data-side="in">
                 <p className={BUBBLE}>
                   <span className="sr-only">{INTRO}</span>
@@ -150,13 +144,13 @@ const CaptainGuide = () => {
               </div>
             </div>
 
-            <div className="hidden w-60 shrink-0 items-end border-l border-line bg-surface md:flex">
+            <div className="order-first flex h-[45%] shrink-0 items-end justify-center border-b border-line bg-surface pt-2 md:order-last md:h-auto md:w-60 md:border-b-0 md:border-l md:pt-0">
               <img
                 key={expression}
                 src={expressionImage(expression)}
                 alt=""
                 draggable="false"
-                className="anim-message max-h-full w-full object-contain object-bottom"
+                className="anim-message h-full w-full object-contain object-bottom md:h-auto md:max-h-full"
               />
             </div>
           </div>
