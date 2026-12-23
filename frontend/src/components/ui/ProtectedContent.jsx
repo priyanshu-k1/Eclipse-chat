@@ -1,9 +1,13 @@
+/* eslint-disable react-refresh/only-export-components */
 import { useEffect, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 
 const STYLE_ID = 'protected-content-style';
 const HOST_ID = 'protected-content-notice-host';
 const NOTICE_DURATION = 4500;
+const SNIP_WINDOW_MS = 1000;
+const CAPTURE_CODES = ['Digit3', 'Digit4', 'Digit5', 'KeyS'];
+const MODIFIER_KEYS = ['Meta', 'Shift', 'OS'];
 
 const STYLE_RULES = `
 .protected-content,
@@ -99,7 +103,7 @@ function ProtectionNotice() {
         </div>
         <h2 className="text-title-2 text-fg">For your eyes only</h2>
         <p className="mt-2 text-body text-fg-muted">
-          No screenshots, no saving. Just keep it in the moment.
+          No screenshots, no saving. Capture attempts may be shared with your contact.
         </p>
         <p className="mx-auto mt-4 max-w-72 text-body text-fg">
           What is shared in private stays private.
@@ -139,6 +143,22 @@ let away = false;
 let timed = false;
 let timer = null;
 let snapshot = false;
+let snipArmed = false;
+let snipTimer = null;
+
+const captureListeners = new Set();
+const reportCapture = () => captureListeners.forEach((listener) => listener());
+
+const disarmSnip = () => {
+  clearTimeout(snipTimer);
+  snipArmed = false;
+};
+
+const armSnip = () => {
+  disarmSnip();
+  snipArmed = true;
+  snipTimer = setTimeout(disarmSnip, SNIP_WINDOW_MS);
+};
 
 const publish = () => {
   const next = away || timed;
@@ -166,7 +186,13 @@ const clearClipboard = () => {
   navigator.clipboard?.writeText(' ').catch(() => undefined);
 };
 
-const handleBlur = () => setAway(true);
+const handleBlur = () => {
+  if (snipArmed) {
+    disarmSnip();
+    reportCapture();
+  }
+  setAway(true);
+};
 const handleFocus = () => setAway(document.visibilityState === 'hidden');
 const handleVisibility = () =>
   setAway(document.visibilityState === 'hidden' || !document.hasFocus());
@@ -174,26 +200,32 @@ const handleVisibility = () =>
 const handleBeforePrint = () => {
   holdTemporarily(4000);
   showNotice();
+  reportCapture();
 };
 
 const handleKeyDown = (event) => {
   const key = event.key;
   const lower = typeof key === 'string' ? key.toLowerCase() : '';
+  if (!MODIFIER_KEYS.includes(key)) disarmSnip();
   if (key === 'PrintScreen') {
     holdTemporarily(2500);
     clearClipboard();
     showNotice();
+    reportCapture();
     return;
   }
   if (event.metaKey && event.shiftKey) {
     holdTemporarily(2500);
     showNotice();
+    if (CAPTURE_CODES.includes(event.code)) reportCapture();
+    else if (MODIFIER_KEYS.includes(key)) armSnip();
     return;
   }
   if ((event.ctrlKey || event.metaKey) && (lower === 'p' || lower === 's')) {
     event.preventDefault();
     holdTemporarily(2500);
     showNotice();
+    reportCapture();
   }
 };
 
@@ -202,6 +234,7 @@ const handleKeyUp = (event) => {
     holdTemporarily(2500);
     clearClipboard();
     showNotice();
+    reportCapture();
   }
 };
 
@@ -228,6 +261,7 @@ const uninstall = () => {
   document.removeEventListener('keydown', handleKeyDown, true);
   document.removeEventListener('keyup', handleKeyUp, true);
   clearTimeout(timer);
+  disarmSnip();
   timed = false;
   away = false;
   snapshot = false;
@@ -245,6 +279,15 @@ const subscribe = (listener) => {
 
 const getSnapshot = () => snapshot;
 const getServerSnapshot = () => false;
+
+export const onCaptureAttempt = (listener) => {
+  captureListeners.add(listener);
+  const release = subscribe(() => {});
+  return () => {
+    captureListeners.delete(listener);
+    release();
+  };
+};
 
 const ProtectedContent = ({ children, className = '', style, containerRef, ...rest }) => {
   const concealed = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);

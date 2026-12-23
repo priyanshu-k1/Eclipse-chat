@@ -10,7 +10,7 @@ import AddFriendPopup from '../ui/AddFriendPopup.jsx';
 import FileUpload from '../ui/FileUpload.jsx';
 import ContactInfoPanel from '../ui/ContactInfoPanel.jsx';
 import { MessageError, identityManager, messageManager, useDevice } from '../../crypto/index.js';
-import ProtectedContent from '../ui/ProtectedContent.jsx';
+import ProtectedContent, { onCaptureAttempt } from '../ui/ProtectedContent.jsx';
 import EmojiTray from '../ui/EmojiTray.jsx';
 import CaptainGuide from '../ui/CaptainGuide.jsx';
 import { convertTypedShortcode, findShortcodeQuery, replaceShortcodes, searchEmojis } from '../../utils/emoji.js';
@@ -21,6 +21,7 @@ const LEGACY_MESSAGE_EVENTS = ['new_message', 'message_received'];
 const PERMISSION_EVENTS = ['download_permission_request', 'download_permission_response'];
 const GROUP_GAP_MS = 5 * 60 * 1000;
 const HISTORY_KEY = 'eclipseMessageArea';
+const CAPTURE_COOLDOWN_MS = 30 * 1000;
 
 const MOBILE_QUERY = '(max-width: 767.98px)';
 
@@ -265,6 +266,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
   const isTypingRef = useRef(false);
   const handlersRef = useRef({});
   const historyEntryRef = useRef(false);
+  const captureSentRef = useRef(new Map());
 
   const selectedId = selectedUser?.eclipseId;
   const selectedUserId = selectedUser?.id || selectedUser?._id;
@@ -399,6 +401,25 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
       closeEmoji: () => setEmojiOpen(false),
     };
   });
+
+  useEffect(() => {
+    if (!selectedId || relationshipStatus !== 'friends' || trust.state === 'changed') return undefined;
+
+    return onCaptureAttempt(async () => {
+      if (!messagesRef.current.some((msg) => msg.messageType !== 'capture_notice')) return;
+      const sentAt = captureSentRef.current;
+      if (Date.now() - (sentAt.get(selectedId) || 0) < CAPTURE_COOLDOWN_MS) return;
+      sentAt.set(selectedId, Date.now());
+
+      try {
+        await messageManager.sendCaptureNotice(session, { recipientEclipseId: selectedId });
+        fetchConversation({ silent: true });
+      } catch (error) {
+        sentAt.delete(selectedId);
+        console.warn('Capture notice not sent:', error);
+      }
+    });
+  }, [selectedId, relationshipStatus, trust.state, session, fetchConversation]);
 
   const markMessageAsSeen = useCallback(
     (messageId) => {
@@ -973,13 +994,18 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
       const prev = messages[i - 1];
       const next = messages[i + 1];
       const mine = msg.sender?.eclipseId;
+      const isNotice = msg.messageType === 'capture_notice';
       const joinsPrev =
+        !isNotice &&
         prev &&
+        prev.messageType !== 'capture_notice' &&
         prev.sender?.eclipseId === mine &&
         sameDay(prev.timestamp, msg.timestamp) &&
         new Date(msg.timestamp) - new Date(prev.timestamp) < GROUP_GAP_MS;
       const joinsNext =
+        !isNotice &&
         next &&
+        next.messageType !== 'capture_notice' &&
         next.sender?.eclipseId === mine &&
         sameDay(next.timestamp, msg.timestamp) &&
         new Date(next.timestamp) - new Date(msg.timestamp) < GROUP_GAP_MS;
@@ -1147,6 +1173,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
                     onSaveMessage={handleSaveMessage}
                     onPermissionChange={handlePermissionChange}
                     groupPosition={groupPosition}
+                    peerName={selectedUser.displayName}
                   />
                 </div>
               </React.Fragment>

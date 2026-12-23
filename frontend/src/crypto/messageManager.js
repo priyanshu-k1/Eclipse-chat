@@ -6,6 +6,8 @@ export const UNVERIFIED_TEXT = "Couldn't verify the sender of this message.";
 
 const placeholderFor = (record) => (record.reason === 'unverified_device' ? UNVERIFIED_TEXT : UNDECRYPTABLE_TEXT);
 const UNLISTED_GRACE_MS = 2 * 60 * 1000;
+export const CAPTURE_NOTICE_TYPE = 'capture_notice';
+export const CAPTURE_NOTICE_TEXT = 'Screen capture attempt detected';
 
 export class MessageError extends Error {
   constructor(type, message) {
@@ -216,9 +218,9 @@ export const createMessageManager = ({ crypto, apiFor, topUpKeys = async () => {
     return error;
   };
 
-  const sendText = async (session, { recipientEclipseId, text }) => {
+  const sendPayload = async (session, recipientEclipseId, { type, text }) => {
     const { userId, eclipseId, api } = context(session.token);
-    const plaintext = JSON.stringify({ v: 1, type: 'text', text });
+    const plaintext = JSON.stringify({ v: 1, type, text });
     const scoped = { ...session, userId };
 
     let rejected;
@@ -241,7 +243,7 @@ export const createMessageManager = ({ crypto, apiFor, topUpKeys = async () => {
           senderEclipseId: eclipseId,
           receiverEclipseId: recipientEclipseId,
           timestamp,
-          messageType: 'text',
+          messageType: type,
           text,
           undecryptable: false,
           isSeen: false,
@@ -266,6 +268,12 @@ export const createMessageManager = ({ crypto, apiFor, topUpKeys = async () => {
     }
     return null;
   };
+
+  const sendText = (session, { recipientEclipseId, text }) =>
+    sendPayload(session, recipientEclipseId, { type: 'text', text });
+
+  const sendCaptureNotice = (session, { recipientEclipseId }) =>
+    sendPayload(session, recipientEclipseId, { type: CAPTURE_NOTICE_TYPE, text: CAPTURE_NOTICE_TEXT });
 
   const loadConversation = async (session, peerEclipseId) => {
     const { userId, api } = context(session.token);
@@ -336,5 +344,5 @@ export const createMessageManager = ({ crypto, apiFor, topUpKeys = async () => {
     return crypto.purgeExpired(userId, new Date().toISOString());
   };
 
-  return { syncInbox, ingest, sendText, loadConversation, previews, applyMeta, deleteLocal, purgeExpired };
+  return { syncInbox, ingest, sendText, sendCaptureNotice, loadConversation, previews, applyMeta, deleteLocal, purgeExpired };
 };

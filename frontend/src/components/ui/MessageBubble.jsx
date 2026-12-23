@@ -7,6 +7,7 @@ import {
   CheckCheck,
   Bookmark,
   BookmarkMinus,
+  Camera,
   Copy,
   Download,
   Clock,
@@ -115,6 +116,7 @@ const MessageBubble = ({
   onCopyMessage,
   onPermissionChange,
   groupPosition = "single",
+  peerName,
 }) => {
   const [isActionLoading, setIsActionLoading] = useState(false);
   const [showActions, setShowActions] = useState(false);
@@ -286,6 +288,21 @@ const MessageBubble = ({
     : savedLabel
     ? "border-accent"
     : "";
+
+  if (message.messageType === "capture_notice") {
+    return (
+      <div className="flex w-full justify-center py-1" data-message-id={message.id}>
+        <p className="flex items-center gap-2 text-center text-caption text-fg-muted">
+          <Camera size={14} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
+          <span>
+            {isFromMe ? "You" : peerName || "Your contact"} tried to capture this chat
+            {" \u00b7 "}
+            {formatTime(message.timestamp)}
+          </span>
+        </p>
+      </div>
+    );
+  }
 
   const renderDownloadButton = () => {
     if (downloadStatus === "pending") {

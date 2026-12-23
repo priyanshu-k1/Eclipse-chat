@@ -205,7 +205,7 @@ const BugAndReportSection = ({ isOpen = true }) => {
       )}
 
       <div className="mt-6 flex flex-col-reverse gap-4 border-t border-fg-subtle/20 pt-5 sm:flex-row sm:items-center sm:justify-between">
-        <p className="flex items-center gap-2 text-caption text-fg-muted">
+        <p className="flex items-center justify-center gap-2 text-center text-caption text-fg-muted sm:justify-start sm:text-left">
           <ShieldCheck size={16} strokeWidth={1.5} className="shrink-0 text-accent" aria-hidden="true" />
           Your chats and keys are never attached.
         </p>
