@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import captainFallback from "../../assets/captain.webp";
+import ProtectedContent from "./ProtectedContent";
 
 const INTRO = "Hi, I am Captain Priyanshu. I am here to guide you in this space.";
 
@@ -92,13 +93,15 @@ const CaptainGuide = () => {
     <>
       <button
         type="button"
-        className="bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 block size-16 md:size-12 overflow-hidden rounded-full border border-line bg-surface p-0 transition-colors hover:border-control md:bottom-5 md:right-5"
+        className={`fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 block size-16 overflow-hidden rounded-full border border-line bg-surface
+           p-0 transition-colors hover:border-control md:bottom-5 md:right-5 md:size-12 ${open ? "" : "animate-bounce"}`}
         style={{ position: "fixed", zIndex: 10 }}
         aria-label="Talk to Captain Priyanshu"
         title="Captain Priyanshu"
         onClick={openGuide}
+
       >
-        <img src={expressionImage("welcome")} alt="" className="size-full object-cover object-top" draggable="false" />
+        <ProtectedContent children={<img src={expressionImage("welcome")} alt="" className="size-full object-cover object-top" draggable="false" />} />
       </button>
 
       <dialog
@@ -146,25 +149,25 @@ const CaptainGuide = () => {
 
             <div className="order-first flex h-[45%] shrink-0 items-end justify-center border-b border-line bg-surface pt-2 md:order-last md:h-auto md:w-60 md:border-b-0 md:border-l md:pt-0">
               <img
-                key={expression}
-                src={expressionImage(expression)}
-                alt=""
-                draggable="false"
-                className="anim-message h-full w-full object-contain object-bottom md:h-auto md:max-h-full"
-              />
+                  key={expression}
+                  src={expressionImage(expression)}
+                  alt=""
+                  draggable="false"
+                  className="anim-message h-full w-full object-contain object-bottom md:h-auto md:max-h-full"
+                />
             </div>
           </div>
 
           <footer className="flex items-center gap-2 border-t border-line bg-surface px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             <p className="mr-auto text-caption text-fg-muted">{shown} of {GUIDE.length}</p>
             {finished ? (
-              <button type="button" className="btn btn-ghost" onClick={restart}>Replay</button>
+              <button type="button" className="border border--scrim p-2 rounded-2xl bg-elevated" onClick={restart}>Replay</button>
             ) : (
-              <button type="button" className="btn btn-ghost" onClick={skip}>Show all</button>
+              <button type="button" className="border border--scrim p-2 rounded-2xl text-foreground" onClick={skip}>Show all</button>
             )}
             <button
               type="button"
-              className="btn btn-primary min-w-20"
+              className="min-w-20 bg-accent rounded-2xl px-4 py-2 text-sm font-medium text-accent-foreground transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-50"
               aria-disabled={!finished && busy}
               onClick={finished ? closeGuide : next}
             >

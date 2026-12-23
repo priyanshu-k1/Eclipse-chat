@@ -86,7 +86,7 @@ function ProtectionNotice() {
 
   return (
     <div
-      className="scrim z-999 grid place-items-center p-4 backdrop-blur-3xl"
+      className="scrim z-9999999 grid place-items-center p-4 backdrop-blur-3xl"
       onClick={closeNotice}
     >
       <div
