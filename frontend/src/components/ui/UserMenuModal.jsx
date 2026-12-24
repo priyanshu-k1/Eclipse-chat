@@ -319,7 +319,7 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
                 </div>
                <button
                   type="button"
-                  className="btn btn-error btn-icon btn-sm shrink-0 md:hidden"
+                  className="btn-sm text-danger hover:text-danger/80 shrink-0 md:hidden hover:rotate-90 transition-transform duration-150"
                   onClick={onClose}
                   aria-label="Close"
                 >
@@ -391,7 +391,7 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
                 <button
                   ref={closeRef}
                   type="button"
-                  className="btn btn-ghost btn-icon btn-sm hidden shrink-0 md:inline-flex"
+                  className="text-danger hover:text-danger/80 hidden shrink-0 md:inline-flex hover:rotate-90 transition-transform duration-150"
                   onClick={onClose}
                   aria-label="Close"
                 >

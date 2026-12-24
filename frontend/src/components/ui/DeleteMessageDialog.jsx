@@ -49,10 +49,10 @@ const DeleteMessageDialog = ({ scope, peerName, onConfirm, onClose }) => {
           </p>
         )}
         <div className="dialog-actions">
-          <button type="button" className="btn btn-secondary" onClick={onClose} autoFocus>
+          <button type="button" className="bg-on-accent py-2 px-3.5 rounded-2xl" onClick={onClose} autoFocus>
             Cancel
           </button>
-          <button type="button" className="btn btn-destructive" onClick={handleConfirm} disabled={isDeleting}>
+          <button type="button" className="rounded-2xl bg-danger px-3.5" onClick={handleConfirm} disabled={isDeleting}>
             {isDeleting ? "Deleting" : forEveryone ? "Delete for everyone" : "Delete for me"}
           </button>
         </div>

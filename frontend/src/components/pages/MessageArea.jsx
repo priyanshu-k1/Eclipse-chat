@@ -1175,7 +1175,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
         <div className="tooltip tooltip-bottom" data-tip="Close conversation">
           <button
             type="button"
-            className="text-fg-muted hover:text-accent focus-visible:text-fg rounded-full p-1 transition-colors"
+            className="text-fg-muted hover:text-accent focus-visible:text-fg rounded-full p-1 transition-all hover:rotate-90  duration-150"
             onClick={onBack}
             aria-label="Close conversation"
           >
