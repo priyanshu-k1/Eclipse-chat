@@ -136,7 +136,7 @@ const PrivacyPolicy = () => {
   return (
     <div className="h-dvh overflow-y-auto bg-bg text-fg select-text">
       <header className="sticky top-0 z-10 bg-bg border-b border-line pt-safe">
-        <div className="mx-auto flex h-14 w-full max-w-[40rem] items-center gap-2 px-4 md:px-6">
+        <div className="mx-auto flex h-14 w-full max-w-160 items-center gap-2 px-4 md:px-6">
           <button
             type="button"
             className="btn btn-ghost btn-icon btn-sm"
@@ -149,7 +149,7 @@ const PrivacyPolicy = () => {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[40rem] px-4 py-8 pb-safe md:px-6 md:py-12">
+      <main className="mx-auto w-full max-w-160 px-4 py-8 pb-safe md:px-6 md:py-12">
         <h1 className="text-title-1 text-fg">Privacy Policy</h1>
         <p className="mt-2 font-mono text-mono text-fg-subtle">
           Last updated <time dateTime={updated}>{updated}</time>

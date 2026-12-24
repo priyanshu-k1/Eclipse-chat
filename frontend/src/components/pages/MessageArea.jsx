@@ -12,6 +12,7 @@ import { MessageError, identityManager, messageManager, useDevice } from '../../
 import ProtectedContent, { onCaptureAttempt } from '../ui/ProtectedContent.jsx';
 import EmojiTray from '../ui/EmojiTray.jsx';
 import CaptainGuide from '../ui/CaptainGuide.jsx';
+import NebulaBackground from '../ui/NebulaBackground.jsx';
 import { convertTypedShortcode, findShortcodeQuery, replaceShortcodes, searchEmojis } from '../../utils/emoji.js';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001';
@@ -1121,11 +1122,12 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
 
   return (
     <div
-      className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-bg text-fg max-md:fixed max-md:inset-x-0 max-md:top-0 max-md:z-10 max-md:h-dvh"
+      className="relative isolate flex h-full min-h-0 min-w-0 flex-1 flex-col bg-bg text-fg max-md:fixed max-md:inset-x-0 max-md:top-0 max-md:z-10 max-md:h-dvh"
       onContextMenu={(e) => {
         e.preventDefault();
       }}
     >
+      <NebulaBackground animated={true} />
       <div className="chat-header">
         <button
           type="button"
