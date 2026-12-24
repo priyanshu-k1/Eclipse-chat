@@ -94,7 +94,7 @@ const CaptainGuide = () => {
       <button
         type="button"
         className={`fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 block size-16 overflow-hidden rounded-full border border-line bg-surface
-           p-0 transition-colors hover:border-control md:bottom-5 md:right-5 md:size-12 ${open ? "" : "animate-bounce"}`}
+           p-0 transition-colors hover:border-control md:bottom-5 md:right-5`}
         style={{ position: "fixed", zIndex: 10 }}
         aria-label="Talk to Captain Priyanshu"
         title="Captain Priyanshu"

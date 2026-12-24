@@ -329,7 +329,7 @@ const FileUpload = ({ isOpen, onClose, recipientEclipseId, onFilesSent }) => {
           <div className="tooltip tooltip-left" data-tip="Close">
             <button
               type="button"
-              className="btn btn-ghost btn-square btn-sm rounded-lg"
+              className="text-danger hover:text-danger/80 hover:rotate-90 transition-transform duration-150"
               onClick={onClose}
               disabled={isSending}
               aria-label="Close"
@@ -441,7 +441,7 @@ const FileUpload = ({ isOpen, onClose, recipientEclipseId, onFilesSent }) => {
         <div className="flex flex-col-reverse gap-2 border-t border-line px-5 py-4 sm:flex-row sm:justify-end">
           <button
             type="button"
-            className="btn btn-ghost w-full rounded-lg sm:w-auto"
+            className="text-fg-muted hover:text-danger/80 rounded-lg sm:w-auto transition-colors"
             onClick={onClose}
             disabled={isSending}
           >
