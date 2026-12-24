@@ -13,15 +13,15 @@ const messageSchema = new mongoose.Schema({
   },
   content: {
     type: String,
-    required: function () { return !this.e2ee; }
+    required: function () { return !this.e2ee && !this.deletedAt; }
   },
   iv: {
     type: String,
-    required: function () { return !this.e2ee; }
+    required: function () { return !this.e2ee && !this.deletedAt; }
   },
   authTag: {
     type: String,
-    required: function () { return !this.e2ee; }
+    required: function () { return !this.e2ee && !this.deletedAt; }
   },
   e2ee: {
     type: Boolean,
@@ -84,7 +84,16 @@ const messageSchema = new mongoose.Schema({
   expiresAt: {
     type: Date,
     index: { expires: 0 }
-  }
+  },
+  // Set when the sender deletes for everyone; the content is removed at the same time.
+  deletedAt: {
+    type: Date
+  },
+  // Users who chose "delete for me".
+  deletedFor: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User'
+  }]
 },
 { timestamps: true });
 
@@ -99,4 +108,4 @@ messageSchema.methods.markAsSeen = async function () {
   }
 };
 
-module.exports = mongoose.model('Message', messageSchema);
+module.exports = mongoose.model('Message', messageSchema);

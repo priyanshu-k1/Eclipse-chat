@@ -132,7 +132,7 @@ const DevicesPanel = ({ isOpen }) => {
                         ? "Approve only if this code matches the one on the new device. If it doesn't, remove it."
                         : "Approve this from your primary device, or use your recovery code on the new device."}
                     </p>
-                    <p className="mt-2 rounded-lg bg-selected p-3 text-center font-mono text-[18px] leading-7 tracking-[0.1em]" aria-label="Safety code">
+                    <p className="mt-2 rounded-lg bg-selected p-3 text-center font-mono text-[18px] leading-7 tracking-widest" aria-label="Safety code">
                       {device.safety}
                     </p>
                     <div className="mt-3 flex gap-2">

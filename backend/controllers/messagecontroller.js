@@ -7,6 +7,10 @@ const { decryptMessage } = require('../micro-service/EncryptionService');
 const { supabase, BUCKET, isOwnPath, signFileMetadata } = require('../config/supabase');
 
 const USER_FIELDS = 'eclipseId username displayName avatar';
+const UNSAVED_TTL_MS = 5 * 60 * 1000;
+
+const isHiddenFrom = (message, userId) =>
+    (message.deletedFor || []).some((id) => String(id) === String(userId));
 
 const fail = (res, status, type, message, error) =>
     res.status(status).json({
@@ -139,7 +143,7 @@ const getInbox = async (req, res) => {
     try {
         const deviceId = req.device.deviceId;
         const messages = await Message.find(
-            { e2ee: true, 'envelopes.deviceId': deviceId },
+            { e2ee: true, 'envelopes.deviceId': deviceId, deletedFor: { $ne: req.user._id } },
             {
                 sender: 1,
                 receiver: 1,
@@ -243,7 +247,8 @@ const getConversation = async (req, res) => {
             $or: [
                 { sender: req.user.id, receiver: otherUser._id },
                 { sender: otherUser._id, receiver: req.user.id }
-            ]
+            ],
+            deletedFor: { $ne: req.user._id }
         })
             .populate('sender', USER_FIELDS)
             .populate('receiver', USER_FIELDS)
@@ -254,7 +259,8 @@ const getConversation = async (req, res) => {
         const result = await Promise.all(messages.map(async (message) => ({
             id: message._id,
             e2ee: Boolean(message.e2ee),
-            content: message.e2ee ? undefined : decryptMessage(message.content, message.iv, message.authTag),
+            deletedForEveryone: Boolean(message.deletedAt),
+            content: message.e2ee || message.deletedAt ? undefined : decryptMessage(message.content, message.iv, message.authTag),
             sender: message.sender,
             receiver: message.receiver,
             timestamp: message.createdAt,
@@ -285,7 +291,7 @@ const getConversation = async (req, res) => {
 const getAllConversations = async (req, res) => {
     try {
         const conversations = await Message.aggregate([
-            { $match: { $or: [{ sender: req.user._id }, { receiver: req.user._id }] } },
+            { $match: { $or: [{ sender: req.user._id }, { receiver: req.user._id }], deletedFor: { $ne: req.user._id } } },
             { $project: { envelopes: 0 } },
             { $sort: { createdAt: -1 } },
             {
@@ -312,7 +318,10 @@ const getAllConversations = async (req, res) => {
                 lastMessage: {
                     id: lastMessage._id,
                     e2ee: Boolean(lastMessage.e2ee),
-                    content: lastMessage.e2ee ? undefined : decryptMessage(lastMessage.content, lastMessage.iv, lastMessage.authTag),
+                    deletedForEveryone: Boolean(lastMessage.deletedAt),
+                    content: lastMessage.e2ee || lastMessage.deletedAt
+                        ? undefined
+                        : decryptMessage(lastMessage.content, lastMessage.iv, lastMessage.authTag),
                     isFromMe,
                     timestamp: lastMessage.createdAt,
                     expiresAt: lastMessage.expiresAt,
@@ -335,7 +344,9 @@ const setSaved = (saved) => async (req, res) => {
     const verb = saved ? 'save' : 'unsave';
     try {
         const message = await Message.findById(req.params.messageId);
-        if (!message) return fail(res, 404, 'message_not_found', 'Message not found');
+        if (!message || message.deletedAt || isHiddenFrom(message, req.user.id)) {
+            return fail(res, 404, 'message_not_found', 'Message not found');
+        }
 
         const isSender = message.sender.toString() === req.user.id;
         const isReceiver = message.receiver.toString() === req.user.id;
@@ -385,7 +396,8 @@ const getSavedMessages = async (req, res) => {
             $or: [
                 { sender: req.user.id, isSavedBySender: true },
                 { receiver: req.user.id, isSavedByReceiver: true }
-            ]
+            ],
+            deletedFor: { $ne: req.user._id }
         })
             .populate('sender', USER_FIELDS)
             .populate('receiver', USER_FIELDS)
@@ -545,7 +557,7 @@ const respondToDownloadRequest = async (req, res) => {
 const downloadFile = async (req, res) => {
     try {
         const message = await Message.findById(req.params.messageId).populate('sender', 'eclipseId');
-        if (!message) return fail(res, 404, 'message_not_found', 'Message not found');
+        if (!message || isHiddenFrom(message, req.user.id)) return fail(res, 404, 'message_not_found', 'Message not found');
         if (message.messageType !== 'file') {
             return fail(res, 400, 'invalid_message_type', 'This message does not contain a file');
         }
@@ -579,7 +591,101 @@ const downloadFile = async (req, res) => {
     }
 };
 
+// Removes the stored file unless another message still points to it.
+const removeStoredFile = async (messageId, storagePath, senderEclipseId) => {
+    if (!storagePath || !isOwnPath(storagePath, senderEclipseId)) return;
+    const shared = await Message.exists({ _id: { $ne: messageId }, 'fileMetadata.storagePath': storagePath });
+    if (shared) return;
+    const { error } = await supabase.storage.from(BUCKET).remove([storagePath]);
+    if (error) console.error('Error removing file:', error);
+};
+
+const deleteMessage = async (req, res) => {
+    try {
+        const { messageId } = req.params;
+        const { scope } = req.query;
+        if (!OBJECT_ID.test(messageId) || (scope !== 'me' && scope !== 'everyone')) {
+            return fail(res, 400, 'validation_error', 'A valid message id and scope are required');
+        }
+
+        const message = await Message.findById(messageId)
+            .populate('sender', 'eclipseId')
+            .populate('receiver', 'eclipseId');
+        const isSender = String(message?.sender?._id) === req.user.id;
+        const isReceiver = String(message?.receiver?._id) === req.user.id;
+        if (!message || (!isSender && !isReceiver)) {
+            return fail(res, 404, 'message_not_found', 'Message not found');
+        }
+
+        if (message.isSavedBySender && message.isSavedByReceiver) {
+            return fail(res, 409, 'message_saved', "Messages saved by both of you can't be deleted");
+        }
+
+        const storagePath = message.fileMetadata?.storagePath;
+        const senderEclipseId = message.sender.eclipseId;
+        const rooms = [`user_${req.user.eclipseId}`];
+
+        if (scope === 'everyone') {
+            if (!isSender) {
+                return fail(res, 403, 'authorization_error', 'Only the sender can delete this message for everyone');
+            }
+            if (!message.deletedAt) {
+                // A seen message with no expiry was saved; the placeholder should not stay forever.
+                const expiresAt = message.expiresAt ||
+                    (message.isSeen ? new Date(Date.now() + UNSAVED_TTL_MS) : null);
+                await Message.updateOne(
+                    { _id: message._id },
+                    {
+                        $set: {
+                            deletedAt: new Date(),
+                            expiresAt,
+                            messageType: 'text',
+                            isSavedBySender: false,
+                            isSavedByReceiver: false
+                        },
+                        $unset: { content: 1, iv: 1, authTag: 1, envelopes: 1, fileMetadata: 1 }
+                    }
+                );
+                await removeStoredFile(message._id, storagePath, senderEclipseId);
+            }
+            rooms.push(`user_${message.receiver.eclipseId}`);
+        } else {
+            const updated = await Message.findByIdAndUpdate(
+                message._id,
+                {
+                    $addToSet: { deletedFor: req.user._id },
+                    $set: { [isSender ? 'isSavedBySender' : 'isSavedByReceiver']: false }
+                },
+                { new: true }
+            );
+            if (updated) {
+                const goneForBoth = isHiddenFrom(updated, message.sender._id) &&
+                    isHiddenFrom(updated, message.receiver._id);
+                if (goneForBoth) {
+                    await Message.deleteOne({ _id: message._id });
+                    await removeStoredFile(message._id, storagePath, senderEclipseId);
+                } else if (updated.isSeen && !updated.expiresAt &&
+                    !updated.isSavedBySender && !updated.isSavedByReceiver) {
+                    await Message.updateOne(
+                        { _id: message._id },
+                        { $set: { expiresAt: new Date(Date.now() + UNSAVED_TTL_MS) } }
+                    );
+                }
+            }
+        }
+
+        const io = req.app.get('io');
+        if (io) io.to(rooms).emit('message_deleted', { messageId: message._id, scope });
+
+        res.json({ message: 'Message deleted', type: 'success' });
+    } catch (error) {
+        console.error('Error deleting message:', error);
+        fail(res, 500, 'error', 'Failed to delete message', error);
+    }
+};
+
 module.exports = {
+    deleteMessage,
     sendMessage,
     getInbox,
     ackMessages,

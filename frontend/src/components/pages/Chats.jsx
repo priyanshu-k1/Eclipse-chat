@@ -392,7 +392,7 @@ const Chats = () => {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="flex h-dvh overflow-hidden bg-base-100 font-sans text-base-content">
+      <div className="flex h-dvh overflow-hidden bg-base-100 font-sans text-base-content ">
         <nav aria-label="Main" className="hidden w-14 shrink-0 flex-col items-center gap-2 py-4 md:flex lg:w-16">
           <BrandMark size={28} />
           <button

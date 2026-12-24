@@ -3,7 +3,6 @@ import React, { useState, useEffect, useRef, useCallback, useMemo, useLayoutEffe
 import { createPortal } from 'react-dom';
 import { io } from 'socket.io-client';
 import { Send, ChevronLeft, Lock, MessageSquare, Paperclip, ShieldCheck, Smile, TriangleAlert, X } from 'lucide-react';
-
 import MessageBubble from '../ui/MessageBubble.jsx';
 import NotificationModal from '../ui/NotificationModal.jsx';
 import AddFriendPopup from '../ui/AddFriendPopup.jsx';
@@ -14,6 +13,7 @@ import ProtectedContent, { onCaptureAttempt } from '../ui/ProtectedContent.jsx';
 import EmojiTray from '../ui/EmojiTray.jsx';
 import CaptainGuide from '../ui/CaptainGuide.jsx';
 import { convertTypedShortcode, findShortcodeQuery, replaceShortcodes, searchEmojis } from '../../utils/emoji.js';
+
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001';
 const API = `${API_URL}/api`;
 const POLL_INTERVAL_MS = 5000;
@@ -88,7 +88,6 @@ const Avatar = ({ user, size = 'size-10' }) => (
     </div>
   </div>
 );
-
 const AccountOverview = ({ currentUser, accountStats, onlineUsers, connections }) => (
   <div className="flex flex-1 items-center justify-center overflow-y-auto px-5 py-10">
     <div className="flex w-full max-w-xl flex-col items-center text-center">
@@ -385,11 +384,62 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
     [session, setupMessageExpirationTimeout, showNotification]
   );
 
+  const applyDeletion = useCallback(
+    (messageId, scope) => {
+      const timeouts = messageExpirationTimeoutsRef.current;
+      clearTimeout(timeouts.get(messageId));
+      timeouts.delete(messageId);
+      setMessages((prev) =>
+        scope === 'everyone'
+          ? prev.map((msg) =>
+              msg.id === messageId
+                ? {
+                    ...msg,
+                    deletedForEveryone: true,
+                    content: '',
+                    messageType: 'text',
+                    fileMetadata: null,
+                    downloadStatus: null,
+                    isSavedBySender: false,
+                    isSavedByReceiver: false,
+                  }
+                : msg
+            )
+          : prev.filter((msg) => msg.id !== messageId)
+      );
+      messageManager.deleteLocal(session, [messageId]).catch(() => {});
+    },
+    [session]
+  );
+
+  const handleDeleteMessage = useCallback(
+    async (messageId, scope) => {
+      try {
+        const res = await fetch(`${API}/messages/${messageId}?scope=${scope}`, {
+          method: 'DELETE',
+          headers: authHeaders(),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          return data.message || "Couldn't delete the message. Try again.";
+        }
+        applyDeletion(messageId, scope);
+        fetchConversation({ silent: true });
+        return null;
+      } catch (error) {
+        console.error('Error deleting message:', error);
+        return "Couldn't delete the message. Check your connection and try again.";
+      }
+    },
+    [applyDeletion, fetchConversation]
+  );
+
   useEffect(() => {
     handlersRef.current = {
       session,
       currentName,
       fetchConversation,
+      applyDeletion,
       setupMessageExpirationTimeout,
       onMessageReceived,
       onBack,
@@ -636,6 +686,9 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
         console.error('Error handling incoming message:', error);
       }
       refetch();
+    });
+    s.on('message_deleted', ({ messageId, scope }) => {
+      if (messageId) handlersRef.current.applyDeletion(messageId, scope);
     });
     [...LEGACY_MESSAGE_EVENTS, ...PERMISSION_EVENTS].forEach((event) => s.on(event, refetch));
 
@@ -1172,6 +1225,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
                     formatExpirationTime={formatExpirationTime}
                     onSaveMessage={handleSaveMessage}
                     onPermissionChange={handlePermissionChange}
+                    onDeleteMessage={handleDeleteMessage}
                     groupPosition={groupPosition}
                     peerName={selectedUser.displayName}
                   />

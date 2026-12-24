@@ -12,7 +12,8 @@ const {sendMessage,
     denyOrbit,
     requestDownloadPermission,
     respondToDownloadRequest,
-    downloadFile
+    downloadFile,
+    deleteMessage
 } = require('../controllers/messagecontroller');
 
 router.post('/send', authenticate, requireActiveDevice, sendMessage);
@@ -27,5 +28,6 @@ router.post('/orbits/deny', authenticate,denyOrbit);
 router.post('/download/request/:messageId', authenticate,requestDownloadPermission);
 router.post('/download/respond/:messageId', authenticate,respondToDownloadRequest);
 router.get('/download/:messageId', authenticate,downloadFile);
+router.delete('/:messageId', authenticate, requireActiveDevice, deleteMessage);
 
 module.exports = router;

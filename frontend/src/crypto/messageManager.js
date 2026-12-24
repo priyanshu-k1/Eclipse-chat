@@ -293,6 +293,12 @@ export const createMessageManager = ({ crypto, apiFor, topUpKeys = async () => {
     const drop = [];
 
     for (const s of serverMessages) {
+      if (s.deletedForEveryone) {
+        const id = String(s.id);
+        if (localById.has(id)) drop.push(id);
+        view.push({ ...s, content: '', fileMetadata: null, downloadStatus: null });
+        continue;
+      }
       if (!s.e2ee) {
         view.push(s);
         continue;

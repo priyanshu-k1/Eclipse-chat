@@ -1,4 +1,3 @@
-/* eslint-disable no-unused-vars */
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowUpRight, Heart } from "lucide-react";
 import logo from "../../assets/favicon.png";
@@ -51,7 +50,7 @@ const DevTag = ({ className = "" }) => {
       <motion.span
         aria-hidden="true"
         variants={shine}
-        className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-white/15 to-transparent"
+        className="pointer-events-none absolute inset-0 bg-linear-to-r from-transparent via-white/15 to-transparent"
       />
 
       <span className="grid size-8 shrink-0 place-items-center rounded-full ">

@@ -22,10 +22,17 @@ import {
   Presentation,
   FileArchive,
   File as FileIcon,
+  Trash2,
 } from "lucide-react";
 import LazyImageLoader from "../ui/LazyImageLoader";
 import MusicComponent from "./MusicComponent";
 import DownloadRequestDialog from "../ui/DownloadRequestDialog";
+import MessageContextMenu from "./MessageContextMenu";
+import DeleteMessageDialog from "./DeleteMessageDialog";
+
+const DELETED_TEXT = "This message was removed from space";
+const LONG_PRESS_MS = 500;
+const LONG_PRESS_SLOP = 10;
 
 const API_BASE =`${import.meta.env.VITE_API_URL || "http://localhost:5001"}/api`;
 
@@ -115,6 +122,7 @@ const MessageBubble = ({
   onSaveMessage,
   onCopyMessage,
   onPermissionChange,
+  onDeleteMessage,
   groupPosition = "single",
   peerName,
 }) => {
@@ -125,6 +133,12 @@ const MessageBubble = ({
   const [imageViewerOpen, setImageViewerOpen] = useState(false);
   const [downloadError, setDownloadError] = useState("");
   const [requestOpen, setRequestOpen] = useState(false);
+  const [menuAnchor, setMenuAnchor] = useState(null);
+  const [deleteScope, setDeleteScope] = useState(null);
+
+  const pressTimerRef = useRef(null);
+  const pressStartRef = useRef(null);
+  const longPressedRef = useRef(false);
 
   const totalTimeRef = useRef(null);
   const viewerRef = useRef(null);
@@ -146,12 +160,20 @@ const MessageBubble = ({
     message.receiver?.displayName || message.receiver?.username || "The recipient";
 
   useEffect(() => {
-    return () => clearTimeout(copyTimerRef.current);
+    return () => {
+      clearTimeout(copyTimerRef.current);
+      clearTimeout(pressTimerRef.current);
+    };
   }, []);
 
   useEffect(() => {
     if (!hasPendingRequest) setRequestOpen(false);
   }, [hasPendingRequest]);
+
+  useEffect(() => {
+    setMenuAnchor(null);
+    if (isSavedByBoth || message.deletedForEveryone) setDeleteScope(null);
+  }, [isSavedByBoth, message.deletedForEveryone]);
 
   useEffect(() => {
     const dialog = viewerRef.current;
@@ -208,7 +230,45 @@ const MessageBubble = ({
   };
 
   const handleBubbleClick = () => {
-    if (!isMediaFile) setShowActions((v) => !v);
+    if (!isMediaFile && !message.deletedForEveryone) setShowActions((v) => !v);
+  };
+
+  const openMenu = (anchor) => {
+    if (!message.isOptimistic && menuItems.length) setMenuAnchor(anchor);
+  };
+
+  const handleContextMenu = (e) => {
+    e.preventDefault();
+    cancelLongPress();
+    openMenu(e.currentTarget);
+  };
+
+  const cancelLongPress = () => clearTimeout(pressTimerRef.current);
+
+  const handlePointerDown = (e) => {
+    longPressedRef.current = false;
+    cancelLongPress();
+    if (e.pointerType !== "touch") return;
+    const { clientX, clientY, currentTarget } = e;
+    pressStartRef.current = { x: clientX, y: clientY };
+    pressTimerRef.current = setTimeout(() => {
+      longPressedRef.current = true;
+      openMenu(currentTarget);
+    }, LONG_PRESS_MS);
+  };
+
+  const handlePointerMove = (e) => {
+    const start = pressStartRef.current;
+    if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > LONG_PRESS_SLOP) {
+      cancelLongPress();
+    }
+  };
+
+  const handleClickCapture = (e) => {
+    if (!longPressedRef.current) return;
+    longPressedRef.current = false;
+    e.preventDefault();
+    e.stopPropagation();
   };
 
   const openImageViewer = (e) => {
@@ -290,19 +350,19 @@ const MessageBubble = ({
     : "";
 
   if (message.messageType === "capture_notice") {
-    return (
-      <div className="flex w-full justify-center py-1" data-message-id={message.id}>
-        <p className="flex items-center gap-2 text-center text-caption text-fg-muted">
-          <Camera size={14} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
-          <span>
-            {isFromMe ? "You" : peerName || "Your contact"} tried to capture this chat
-            {" \u00b7 "}
-            {formatTime(message.timestamp)}
-          </span>
-        </p>
-      </div>
-    );
-  }
+  return (
+    <div className="flex w-full justify-center py-1" data-message-id={message.id}>
+      <p className="flex items-center gap-2 text-center text-caption text-accent">
+        <Camera size={14} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
+        <span>
+          {isFromMe ? "You" : peerName || "Your contact"} tried to capture this chat
+          {" \u00b7 "}
+          {formatTime(message.timestamp)}
+        </span>
+      </p>
+    </div>
+  );
+}
 
   const renderDownloadButton = () => {
     if (downloadStatus === "pending") {
@@ -328,6 +388,34 @@ const MessageBubble = ({
       </button>
     );
   };
+
+  const handleMenuSelect = (key) => {
+    if (key === "copy") handleCopyClick();
+    else if (key === "save") handleSaveClick();
+    else setDeleteScope(key === "delete-me" ? "me" : "everyone");
+  };
+
+  const menuItems = [
+    !isMediaFile && !message.deletedForEveryone && { key: "copy", label: "Copy", icon: Copy },
+    !isMediaFile && !message.deletedForEveryone && {
+      key: "save",
+      label: isSavedByMe ? "Unsave" : "Save",
+      icon: isSavedByMe ? BookmarkMinus : Bookmark,
+    },
+    !isSavedByBoth && {
+      key: "delete-me",
+      label: "Delete for me",
+      icon: Trash2,
+      destructive: true,
+      divider: !isMediaFile && !message.deletedForEveryone,
+    },
+    isFromMe && !isSavedByBoth && !message.deletedForEveryone && {
+      key: "delete-everyone",
+      label: "Delete for everyone",
+      icon: Trash2,
+      destructive: true,
+    },
+  ].filter(Boolean);
 
   const showMeta = isEndOfGroup || expiry || savedLabel || message.isOptimistic;
 
@@ -367,12 +455,21 @@ const MessageBubble = ({
       >
         <div className={`flex w-full items-center gap-1 ${isFromMe ? "flex-row-reverse" : "flex-row"}`}>
           <div
-            className={`bubble min-w-0 ${isFromMe ? "bubble-out" : "bubble-in"} ${savedBorderClass}`}
+            className={`bubble min-w-0 pointer-coarse:select-none [-webkit-touch-callout:none] ${isFromMe ? "bubble-out" : "bubble-in"} ${savedBorderClass}`}
             data-group={groupPosition}
             title={formatTime(message.timestamp)}
             onClick={handleBubbleClick}
+            onClickCapture={handleClickCapture}
+            onContextMenu={handleContextMenu}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={cancelLongPress}
+            onPointerCancel={cancelLongPress}
+            tabIndex={0}
           >
-            {isMediaFile ? (
+            {message.deletedForEveryone ? (
+              <p className="text-message italic text-fg-muted">{DELETED_TEXT}</p>
+            ) : isMediaFile ? (
               isImage ? (
                 <button
                   type="button"
@@ -433,7 +530,7 @@ const MessageBubble = ({
             </motion.div>
           )}
 
-          {!isMediaFile && !message.isOptimistic && (
+          {!isMediaFile && !message.isOptimistic && !message.deletedForEveryone && (
             <div
               className={`flex shrink-0 items-center transition-opacity duration-120 focus-within:opacity-100 group-hover:opacity-100 ${
                 showActions ? "opacity-100" : "opacity-0"
@@ -494,6 +591,25 @@ const MessageBubble = ({
           </div>
         )}
       </div>
+
+      {menuAnchor && (
+        <MessageContextMenu
+          anchor={menuAnchor}
+          align={isFromMe ? "end" : "start"}
+          items={menuItems}
+          onSelect={handleMenuSelect}
+          onClose={() => setMenuAnchor(null)}
+        />
+      )}
+
+      {deleteScope && (
+        <DeleteMessageDialog
+          scope={deleteScope}
+          peerName={peerName}
+          onConfirm={() => onDeleteMessage(message.id, deleteScope)}
+          onClose={() => setDeleteScope(null)}
+        />
+      )}
 
       {hasPendingRequest && requestOpen && (
         <DownloadRequestDialog
