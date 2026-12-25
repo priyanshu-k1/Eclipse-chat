@@ -1,8 +1,9 @@
-import { useId } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 import { WALLPAPERS } from '../../utils/registry.js';
 import { selectWallpaper, useWallpaper } from '../../utils/wallpaperStore.js';
 import { AnimatedIcon, StillIcon } from './WallpaperIcons';
+import WallpaperPreview from './WallpaperPreview';
 
 const KINDS = {
   animated: { Icon: AnimatedIcon, title: 'Moving background', tone: 'text-accent' },
@@ -37,11 +38,38 @@ const Tile = ({ label, Component, kind, checked }) => (
   </span>
 );
 
-const WallpaperToggle = ({ className = '' }) => {
+const WallpaperToggle = ({ className = '', onExit }) => {
   const selected = useWallpaper().id;
-  const name = useId();
+  const [wallpapers] = useState(() =>
+    [...WALLPAPERS].sort((a, b) => Number(b.id === selected) - Number(a.id === selected)),
+  );
+  const [previewId, setPreviewId] = useState(null);
+  const preview = wallpapers.find(({ id }) => id === previewId);
+  const tileRefs = useRef(new Map());
+  const lastPreviewRef = useRef(null);
+  const closePreview = useCallback(() => setPreviewId(null), []);
+
+  useEffect(() => {
+    if (previewId) lastPreviewRef.current = previewId;
+    else tileRefs.current.get(lastPreviewRef.current)?.focus();
+  }, [previewId]);
+
   return (
     <div className={`flex h-full min-h-0 flex-col gap-3 ${className}`}>
+      {preview && (
+        <WallpaperPreview
+          wallpaper={preview}
+          isCurrent={preview.id === selected}
+          onCancel={closePreview}
+          onApply={() => {
+            selectWallpaper(preview.id);
+            closePreview();
+          }}
+          onExit={onExit}
+        />
+      )}
+      {/* The grid stays mounted so its scroll position survives the preview. */}
+      <div className={preview ? 'hidden' : 'contents'}>
       <header className="flex shrink-0 flex-col gap-1.5 px-1.5">
         <p className="text-base font-medium leading-normal text-fg">
           Give your chats their own atmosphere.
@@ -56,31 +84,30 @@ const WallpaperToggle = ({ className = '' }) => {
         </ul>
       </header>
       <div
-        role="radiogroup"
+        role="group"
         aria-label="Wallpaper"
         className="grid min-h-0 flex-1 auto-rows-max content-start grid-cols-2 gap-3 overflow-y-auto overscroll-contain p-1.5 sm:grid-cols-3"
       >
-        {WALLPAPERS.map(({ id, label, animated, Component }) => (
-          <label
+        {wallpapers.map(({ id, label, animated, Component }) => (
+          <button
             key={id}
-            className="group relative block min-w-0 cursor-pointer rounded-xl has-focus-visible:outline-2 has-focus-visible:outline-offset-4 has-focus-visible:outline-focus"
+            ref={(node) => {
+              tileRefs.current.set(id, node);
+            }}
+            type="button"
+            onClick={() => setPreviewId(id)}
+            aria-current={selected === id ? 'true' : undefined}
+            className="group relative block min-w-0 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-focus"
           >
-            <input
-              type="radio"
-              name={name}
-              value={id}
-              checked={selected === id}
-              onChange={() => selectWallpaper(id)}
-              className="sr-only"
-            />
             <Tile
               label={label}
               Component={Component}
               kind={Component ? KINDS[animated ? 'animated' : 'still'] : null}
               checked={selected === id}
             />
-          </label>
+          </button>
         ))}
+      </div>
       </div>
     </div>
   );

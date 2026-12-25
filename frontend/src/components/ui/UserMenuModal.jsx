@@ -412,7 +412,7 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
                   </div>
                 )}
 
-                {view === "wallpaper" && <WallpaperToggle className="p-4 sm:p-6" />}
+                {view === "wallpaper" && <WallpaperToggle className="p-4 sm:p-6" onExit={() => onClose()} />}
                 <SessionManagementModal isOpen={view === "sessions"} onClose={() => setView("home")} />
                 <DevicesPanel isOpen={view === "devices"} />
                 <LegalitiesModal isOpen={view === "terms" || view === "privacy"} type={view === "privacy" ? "privacy" : "terms"} />
