@@ -1,4 +1,4 @@
-import { useWallpaper } from '../../wallpapers/wallpaperStore.js';
+import { useWallpaper } from '../../utils/wallpaperStore.js';
 
 const Wallpaper = ({ animated = true, className = '' }) => {
   const { Component } = useWallpaper();
