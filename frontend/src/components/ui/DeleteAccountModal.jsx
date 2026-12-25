@@ -65,8 +65,8 @@ const DeleteAccountModal = ({ isOpen, onClose, onDeleteAccount }) => {
       </label>
       {error && <p role="alert" className="field-error"><CircleAlert size={16} />{error}</p>}
       <div className="dialog-actions">
-        <button type="button" className="btn btn-secondary" onClick={onClose} disabled={isDeleting}>Cancel</button>
-        <button type="button" className="btn btn-destructive" onClick={handleSubmit} disabled={isDeleting}>
+        <button type="button" className="bg-accent p-3 rounded-2xl hover:bg-accent/70 hover:text-text-inverse" onClick={onClose} disabled={isDeleting}>Cancel</button>
+        <button type="button" className="bg-danger p-3 rounded-2xl flex items-center gap-2 hover:bg-danger/70" onClick={handleSubmit} disabled={isDeleting}>
           {isDeleting ? <span className="loading loading-spinner loading-xs" /> : <Trash2 size={16} strokeWidth={1.5} />}
           {isDeleting ? 'Deleting…' : 'Delete account'}
         </button>

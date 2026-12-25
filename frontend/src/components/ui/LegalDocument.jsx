@@ -62,7 +62,7 @@ const LegalDocument = ({ id, title, updated, intro, highlights, sections }) => {
         <aside className="hidden lg:block">
           <nav
             aria-label="Contents"
-            className="sticky top-[5.5rem] max-h-[calc(100dvh-7rem)] overflow-y-auto py-10"
+            className="sticky top-22 max-h-[calc(100dvh-7rem)] overflow-y-auto py-10"
           >
             <p className="mb-2 px-2.5 text-micro font-medium text-fg-subtle">On this page</p>
             <ul className="flex flex-col gap-0.5">
@@ -75,7 +75,7 @@ const LegalDocument = ({ id, title, updated, intro, highlights, sections }) => {
                       href={`#${target}`}
                       aria-current={current ? "true" : undefined}
                       onClick={() => setActive(target)}
-                      className={`flex items-baseline gap-2.5 rounded-[var(--radius-item)] px-2.5 py-1.5 text-caption transition-colors duration-[var(--dur-fast)] ${
+                      className={`flex items-baseline gap-2.5 rounded-(--radius-item) px-2.5 py-1.5 text-caption transition-colors duration-(--dur-fast) ${
                         current
                           ? "bg-selected text-fg"
                           : "text-fg-muted hover:bg-hover hover:text-fg"
@@ -93,13 +93,13 @@ const LegalDocument = ({ id, title, updated, intro, highlights, sections }) => {
           </nav>
         </aside>
 
-        <main className="min-w-0 max-w-[42rem] py-10 md:py-12">
+        <main className="min-w-0 max-w-2xl py-10 md:py-12">
           <h1 className="text-title-1 text-fg">{title}</h1>
           <p className="mt-1 font-mono text-mono text-fg-subtle sm:hidden">
             Updated <time dateTime={updated}>{updated}</time>
           </p>
 
-          <div className="mt-5 max-w-[36rem] space-y-3">
+          <div className="mt-5 max-w-xl space-y-3">
             {intro.map((text) => (
               <p key={text} className="text-body text-fg-muted">
                 {text}
@@ -135,10 +135,10 @@ const LegalDocument = ({ id, title, updated, intro, highlights, sections }) => {
                     {section.title}
                   </h2>
                   {section.lead && (
-                    <p className="mt-3 max-w-[36rem] text-body text-fg-muted">{section.lead}</p>
+                    <p className="mt-3 max-w-xl text-body text-fg-muted">{section.lead}</p>
                   )}
                   {section.paragraph && (
-                    <p className="mt-3 max-w-[36rem] text-body text-fg-muted">
+                    <p className="mt-3 max-w-xl text-body text-fg-muted">
                       {section.paragraph}
                     </p>
                   )}

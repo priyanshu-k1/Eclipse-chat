@@ -3,16 +3,16 @@ import React, { useState, useEffect, useRef, useCallback, useMemo, useLayoutEffe
 import { createPortal } from 'react-dom';
 import { io } from 'socket.io-client';
 import { Send, ChevronLeft, Lock, MessageSquare, Paperclip, ShieldCheck, Smile, TriangleAlert, X } from 'lucide-react';
-import MessageBubble from '../ui/MessageBubble.jsx';
-import NotificationModal from '../ui/NotificationModal.jsx';
-import AddFriendPopup from '../ui/AddFriendPopup.jsx';
-import FileUpload from '../ui/FileUpload.jsx';
+import MessageBubble from '../ui/MessageBubble';
+import NotificationModal from '../ui/NotificationModal';
+import AddFriendPopup from '../ui/AddFriendPopup';
+import FileUpload from '../ui/FileUpload';
 import ContactInfoPanel from '../ui/ContactInfoPanel.jsx';
 import { MessageError, identityManager, messageManager, useDevice } from '../../crypto/index.js';
-import ProtectedContent, { onCaptureAttempt } from '../ui/ProtectedContent.jsx';
-import EmojiTray from '../ui/EmojiTray.jsx';
-import CaptainGuide from '../ui/CaptainGuide.jsx';
-import NebulaBackground from '../ui/NebulaBackground.jsx';
+import ProtectedContent, { onCaptureAttempt } from '../ui/ProtectedContent';
+import EmojiTray from '../ui/EmojiTray';
+import CaptainGuide from '../ui/CaptainGuide';
+import Wallpaper from '../ui/Wallpaper';
 import { convertTypedShortcode, findShortcodeQuery, replaceShortcodes, searchEmojis } from '../../utils/emoji.js';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001';
@@ -92,7 +92,7 @@ const Avatar = ({ user, size = 'size-10' }) => (
 const AccountOverview = ({ currentUser, accountStats, onlineUsers, connections }) => (
   <div className="flex flex-1 items-center justify-center overflow-y-auto px-5 py-10">
     <div className="flex w-full max-w-xl flex-col items-center text-center">
-      <Avatar user={currentUser} size="size-16" />
+      <ProtectedContent children={<Avatar user={currentUser} size="size-16" />} />
       <h1 className="mt-6 text-balance text-[clamp(1.5rem,4vw,2rem)] font-semibold leading-[1.15] tracking-[-0.02em]">
         Welcome back, {currentUser?.displayName || 'User'}
       </h1>
@@ -1127,7 +1127,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
         e.preventDefault();
       }}
     >
-      <NebulaBackground animated={true} />
+      <Wallpaper />
       <div className="chat-header">
         <button
           type="button"

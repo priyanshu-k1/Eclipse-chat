@@ -13,7 +13,8 @@ import {
   BookText,
   ShieldCheck,
   Terminal,
-  Bug
+  Bug,
+  Image as ImageIcon
 } from "lucide-react";
 
 import DeleteAccountModal from "../ui/DeleteAccountModal";
@@ -24,6 +25,7 @@ import LegalitiesModal from "../ui/LegalitiesModal";
 import ThemeToggle from "../ui/ThemeToggle";
 import DeveloperInfo from "../ui/DeveloperInfo";
 import BugAndReportSection from "../ui/BugAndReportSection";
+import WallpaperToggle from "../ui/WallpaperToggle";
 
 const API_BASE =  import.meta.env.VITE_API_URL ||  "http://localhost:5001/api";
 
@@ -54,6 +56,7 @@ const getInitials = (name) => {
 };
 
 const VIEW_TITLES = {
+  wallpaper: "Wallpaper",
   edit: "Edit profile",
   sessions: "Sessions",
   devices: "Devices & encryption",
@@ -67,6 +70,12 @@ const VIEW_TITLES = {
 };
 
 const GROUPS = [
+  {
+    title: "Appearance",
+    items: [
+      { id: "wallpaper", title: "Wallpaper", description: "Choose your chat background.", Icon: ImageIcon },
+    ],
+  },
   {
     title: "Account",
     items: [
@@ -319,23 +328,19 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
                 </div>
                <button
                   type="button"
-                  className="btn-sm text-danger hover:text-danger/80 shrink-0 md:hidden hover:rotate-90 transition-transform duration-150"
+                  className="btn-sm text-fg-muted hover:text-danger/80 shrink-0 md:hidden hover:rotate-90 transition-transform duration-150"
                   onClick={onClose}
                   aria-label="Close"
                 >
-                  <X size={20} strokeWidth={1.5} aria-hidden="true" />
+                  <X size={24} strokeWidth={1.5} aria-hidden="true" />
                 </button>
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">
-                <section>
-                  <h3 className="settings-title px-2 text-caption! font-medium! text-fg-muted">Appearance</h3>
-                  <ThemeToggle />
-                </section>
-
                 {GROUPS.map(({ title, items }) => (
                   <section key={title} className="mt-4 first:mt-0">
                     <h3 className="settings-title px-2 text-caption! font-medium! text-fg-muted">{title}</h3>
-                    <div className="settings-group">
+                    {title === "Appearance" && <ThemeToggle />}
+                    <div className={`settings-group ${title === "Appearance" ? "mt-2" : ""}`}>
                       {items.map(({ id, title: itemTitle, description, Icon, destructive }) => {
                         const selected = view === id;
                         return (
@@ -391,11 +396,11 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
                 <button
                   ref={closeRef}
                   type="button"
-                  className="text-danger hover:text-danger/80 hidden shrink-0 md:inline-flex hover:rotate-90 transition-transform duration-150"
+                  className="text-fg-muted hover:text-danger/80 hidden shrink-0 md:inline-flex hover:rotate-90 transition-transform duration-150"
                   onClick={onClose}
                   aria-label="Close"
                 >
-                  <X size={20} strokeWidth={1.5} aria-hidden="true" />
+                  <X size={24} strokeWidth={1.5} aria-hidden="true" />
                 </button>
               </div>
 
@@ -407,6 +412,7 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
                   </div>
                 )}
 
+                {view === "wallpaper" && <WallpaperToggle className="p-4 sm:p-6" />}
                 <SessionManagementModal isOpen={view === "sessions"} onClose={() => setView("home")} />
                 <DevicesPanel isOpen={view === "devices"} />
                 <LegalitiesModal isOpen={view === "terms" || view === "privacy"} type={view === "privacy" ? "privacy" : "terms"} />

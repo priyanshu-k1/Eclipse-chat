@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import captainFallback from "../../assets/captain.webp";
 import ProtectedContent from "./ProtectedContent";
 
@@ -18,6 +19,11 @@ const expressionImage = (name) => {
   return match ? match[1] : captainFallback;
 };
 
+const MotionButton = motion.button;
+const MotionImage = motion.img;
+
+const blockContextMenu = (event) => event.preventDefault();
+
 const GUIDE = [
   { title: "Find people", expression: "pointing", text: "To find someone, search for their Eclipse ID or name in the search box." },
   { title: "Orbit requests", expression: "welcome", text: "To send a message, the person must be in your orbit. Send an orbit request first." },
@@ -27,6 +33,8 @@ const GUIDE = [
   { title: "Screenshots", expression: "serious", text: "We block screenshots wherever we can. If we detect an attempt to bypass this, the other person is notified." },
   { title: "Linked devices", expression: "proud", text: "You can link up to 5 devices. Each device has its own unique encryption key." },
 ];
+
+const EXPRESSION_IMAGES = [...new Set(["welcome", ...GUIDE.map((item) => item.expression)].map(expressionImage))];
 
 const BUBBLE = "bubble bubble-in anim-message text-message";
 
@@ -39,6 +47,8 @@ const CaptainGuide = () => {
   const [typed, setTyped] = useState(0);
   const [shown, setShown] = useState(0);
   const [typing, setTyping] = useState(false);
+  const reduceMotion = useReducedMotion();
+  const floating = !open && !reduceMotion;
 
   const introDone = typed >= INTRO.length;
   const finished = introDone && shown >= GUIDE.length;
@@ -91,18 +101,20 @@ const CaptainGuide = () => {
 
   return (
     <>
-      <button
+      <MotionButton
         type="button"
-        className={`fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 block size-16 overflow-hidden rounded-full border border-line bg-surface
-           p-0 transition-colors hover:border-control md:bottom-5 md:right-5`}
+        className={`fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 block size-16 select-none overflow-hidden rounded-full border border-line
+          bg-surface p-0 transition-colors [-webkit-touch-callout:none] hover:border-control md:bottom-5 md:right-5`}
         style={{ position: "fixed", zIndex: 10 }}
+        animate={{ y: floating ? [0, -6, 0] : 0 }}
+        transition={floating ? { duration: 3.2, ease: "easeInOut", repeat: Infinity } : { duration: 0.2 }}
         aria-label="Talk to Captain Priyanshu"
         title="Captain Priyanshu"
         onClick={openGuide}
-
+        onContextMenu={blockContextMenu}
       >
         <ProtectedContent children={<img src={expressionImage("welcome")} alt="" className="size-full object-cover object-top" draggable="false" />} />
-      </button>
+      </MotionButton>
 
       <dialog
         ref={dialogRef}
@@ -116,8 +128,8 @@ const CaptainGuide = () => {
               <h2 id="captain-title" className="text-title-3">Captain Priyanshu</h2>
               <p className="text-caption text-fg-muted">{open && busy ? "Typing…" : "Your guide to Eclipse"}</p>
             </div>
-            <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label="Close" onClick={closeGuide}>
-              <X size={16} strokeWidth={1.5} aria-hidden="true" />
+            <button type="button" className="text-fg-muted hover:text-danger/80 hover:rotate-90 transition-transform duration-150" aria-label="Close" onClick={closeGuide}>
+              <X size={24} strokeWidth={1.5} aria-hidden="true" />
             </button>
           </header>
 
@@ -147,14 +159,22 @@ const CaptainGuide = () => {
               </div>
             </div>
 
-            <div className="order-first flex h-[45%] shrink-0 items-end justify-center border-b border-line bg-surface pt-2 md:order-last md:h-auto md:w-60 md:border-b-0 md:border-l md:pt-0">
-              <img
-                  key={expression}
-                  src={expressionImage(expression)}
+            <div
+              className="relative order-first h-[45%] shrink-0 select-none border-b border-line bg-surface [-webkit-touch-callout:none] md:order-last md:h-auto md:w-60 md:border-b-0 md:border-l"
+              onContextMenu={blockContextMenu}
+            >
+              {EXPRESSION_IMAGES.map((source) => (
+                <MotionImage
+                  key={source}
+                  src={source}
                   alt=""
                   draggable="false"
-                  className="anim-message h-full w-full object-contain object-bottom md:h-auto md:max-h-full"
+                  className="absolute inset-x-0 bottom-0 h-[calc(100%-0.5rem)] w-full object-contain object-bottom md:h-full"
+                  initial={false}
+                  animate={{ opacity: source === expressionImage(expression) ? 1 : 0 }}
+                  transition={{ duration: reduceMotion ? 0 : 0.35, ease: "easeInOut" }}
                 />
+              ))}
             </div>
           </div>
 

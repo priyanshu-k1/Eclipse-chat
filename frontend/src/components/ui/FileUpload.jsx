@@ -16,7 +16,6 @@ import {
   X,
 } from 'lucide-react';
 
-/* eslint-disable react-hooks/set-state-in-effect */
 const API_BASE = `${import.meta.env.VITE_API_URL || "http://localhost:5001"}/api`;
 
 const formatFileSize = (bytes) => {
