@@ -435,7 +435,7 @@ const VideoComponent = ({ src, fileName = "Video" }) => {
         )}
       </div>
 
-      <p className="mt-1 truncate text-caption opacity-70" title={fileName}>
+      <p className="mt-1 truncate text-caption opacity-70 text-center" title={fileName}>
         {fileName}
       </p>
     </ProtectedContent>
