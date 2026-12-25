@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import LazyImageLoader from "../ui/LazyImageLoader";
 import MusicComponent from "./MusicComponent";
+import VideoComponent from "./VideoComponent";
 import DownloadRequestDialog from "../ui/DownloadRequestDialog";
 import MessageContextMenu from "./MessageContextMenu";
 import DeleteMessageDialog from "./DeleteMessageDialog";
@@ -152,6 +153,7 @@ const MessageBubble = ({
   const isMediaFile = message.messageType === "file";
   const isImage = isMediaFile && message.fileMetadata?.fileType?.startsWith("image/");
   const isAudio = isMediaFile && message.fileMetadata?.fileType?.startsWith("audio/");
+  const isVideo = isMediaFile && message.fileMetadata?.fileType?.startsWith("video/");
   const isEndOfGroup = groupPosition === "single" || groupPosition === "last";
 
   const downloadStatus = message.downloadStatus;
@@ -488,6 +490,12 @@ const MessageBubble = ({
                   src={message.fileMetadata.fileUrl}
                   fileName={message.fileMetadata.fileName}
                   seed={String(message.id)}
+                />
+              ) : isVideo ? (
+                <VideoComponent
+                  key={message.fileMetadata.fileUrl}
+                  src={message.fileMetadata.fileUrl}
+                  fileName={message.fileMetadata.fileName}
                 />
               ) : (
                 <div className="flex items-center gap-3">

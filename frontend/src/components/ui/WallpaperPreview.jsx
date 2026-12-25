@@ -28,7 +28,7 @@ const WallpaperPreview = ({ wallpaper, isCurrent, onApply, onCancel,onExit }) =>
 
   return (
     <section aria-label={`${label} wallpaper preview`} className="anim-dialog flex h-full min-h-0 flex-col gap-3">
-      <div aria-hidden="true" className="relative isolate flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-bg [contain:paint]">
+      <div aria-hidden="true" className="relative isolate flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-bg contain-[paint]">
         {Component && (
           <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
             <Component animated={animated} />

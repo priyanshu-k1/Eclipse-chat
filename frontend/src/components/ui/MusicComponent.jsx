@@ -1,10 +1,10 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Play, Pause, CircleAlert } from "lucide-react";
+import { claimPlayback, releasePlayback } from "../../utils/activeMedia";
 
 const SPEEDS = [1, 1.5, 2];
 const BAR_COUNT = 32;
 const SEEK_STEP = 5;
-let activeAudio = null;
 
 const formatClock = (seconds) => {
   if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
@@ -70,7 +70,7 @@ const MusicComponent = ({ src, fileName = "Audio", seed }) => {
     return () => {
       if (!audio) return;
       audio.pause();
-      if (activeAudio === audio) activeAudio = null;
+      releasePlayback(audio);
     };
   }, []);
 
@@ -107,9 +107,7 @@ const MusicComponent = ({ src, fileName = "Audio", seed }) => {
   };
 
   const handlePlay = () => {
-    const audio = audioRef.current;
-    if (activeAudio && activeAudio !== audio) activeAudio.pause();
-    activeAudio = audio;
+    claimPlayback(audioRef.current);
     setIsPlaying(true);
   };
 
@@ -117,8 +115,9 @@ const MusicComponent = ({ src, fileName = "Audio", seed }) => {
     const audio = audioRef.current;
     setIsPlaying(false);
     setCurrentTime(0);
-    if (audio) audio.currentTime = 0;
-    if (activeAudio === audio) activeAudio = null;
+    if (!audio) return;
+    audio.currentTime = 0;
+    releasePlayback(audio);
   };
 
   const cycleSpeed = (e) => {
