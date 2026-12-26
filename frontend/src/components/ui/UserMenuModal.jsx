@@ -1,6 +1,7 @@
 import { useRef, useEffect, useState, useId } from "react";
 import {X,ChevronLeft,ChevronRight,User,Laptop,LogOut,
 Trash2,FileText,BookText,ShieldCheck,Terminal,Bug,Image as ImageIcon,QrCode
+,IdCard
 } from "lucide-react";
 import EditProfileModal from "../ui/EditProfileModal";
 import SessionManagementModal from "../ui/SessionManagementModal";
@@ -277,18 +278,23 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
                     <span aria-hidden="true">{getInitials(propUser?.displayName)}</span>
                   )}
                 </div>
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1"
+                  aria-label="Eclipse ID"
+                
+                  >
                   <p className="truncate text-title-3 text-fg" title={displayName}>
                     {displayName}
                   </p>
-                  <div className="flex items-center gap-1">
-                    <p
-                      className="truncate font-mono text-mono text-fg-muted"
+                  <div className="mt-1 inline-flex max-w-full items-center gap-1.5 rounded-full border border-fg-muted/15 bg-selected/50 px-2 py-0.5">
+                    <IdCard size={14} strokeWidth={1.5} className="shrink-0 text-accent" aria-hidden="true" />
+                    <span
+                      className={`truncate font-mono text-xs ${
+                        propUser?.eclipseId ? "text-fg-muted" : "text-fg-subtle"
+                      }`}
                       title={propUser?.eclipseId || ""}
                     >
-                      Eclipse-ID: <span className="text-accent">{propUser?.eclipseId || "No ID"}</span>
-                    </p>
-                  
+                      {propUser?.eclipseId || "No ID"}
+                    </span>
                   </div>
                 </div>
                <button
