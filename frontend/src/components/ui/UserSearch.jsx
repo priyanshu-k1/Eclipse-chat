@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
-import { Check, CircleAlert, Clock, Search, UserCheck, UserPlus, X } from "lucide-react";
+import { Check, CircleAlert, Clock, ScanQrCode, Search, UserCheck, UserPlus, X } from "lucide-react";
+import QrScannerModal from "./QrScannerModal";
 
 const API_URL = `${import.meta.env.VITE_API_URL || "http://localhost:5001"}/api`;
 const DEBOUNCE_MS = 300;
@@ -28,18 +29,19 @@ const fetchRelation = async (id, signal) => {
   }
 };
 
+const ICON_BUTTON =
+  "grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-fg-muted hover:bg-selected hover:text-fg";
+
 const ResultAvatar = ({ user }) => {
   const [failed, setFailed] = useState(false);
   return (
-    <div className="avatar avatar-placeholder">
-      <div className="w-10 rounded-full bg-selected">
-        {user.avatar && !failed ? (
-          <img src={user.avatar} alt="" onError={() => setFailed(true)} />
-        ) : (
-          <span className="text-sm font-medium">{user.displayName?.charAt(0).toUpperCase()}</span>
-        )}
-      </div>
-    </div>
+    <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-selected text-label text-fg-muted">
+      {user.avatar && !failed ? (
+        <img src={user.avatar} alt="" className="size-full object-cover" onError={() => setFailed(true)} />
+      ) : (
+        user.displayName?.charAt(0).toUpperCase()
+      )}
+    </span>
   );
 };
 
@@ -52,8 +54,10 @@ const UserSearch = ({ onUserSelect }) => {
   const [relations, setRelations] = useState({});
   const [sending, setSending] = useState({});
   const [toast, setToast] = useState(null);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const containerRef = useRef(null);
-  const term = query.trim();
+  const inputRef = useRef(null);
+  const term = query.trim().replace(/^@/, "");
   const expanded = open && term.length >= 2;
 
   const notify = useCallback((message, type = "success") => {
@@ -86,14 +90,13 @@ const UserSearch = ({ onUserSelect }) => {
         if (signal.aborted) return;
         console.error("Search error:", error);
         setStatus("error");
-        notify("Couldn’t search. Try again.", "error");
       }
     }, DEBOUNCE_MS);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [term, notify]);
+  }, [term]);
 
   useEffect(() => {
     const handleOutside = (event) => {
@@ -166,12 +169,40 @@ const UserSearch = ({ onUserSelect }) => {
     document.getElementById(`search-result-${activeIndex}`)?.scrollIntoView({ block: "nearest" });
   }, [activeIndex]);
 
+  const handleQrScan = useCallback(
+    async (scannedId) => {
+      try {
+        const res = await fetch(`${API_URL}/users/search?q=${encodeURIComponent(scannedId)}`, {
+          headers: authHeaders(),
+        });
+        if (!res.ok) throw new Error(`Search failed: ${res.status}`);
+        const users = (await res.json()).users || [];
+        const exact = users.find((u) => u.eclipseId?.toLowerCase() === scannedId.toLowerCase());
+        if (!exact) {
+          notify(`No user found for @${scannedId}`, "error");
+          return;
+        }
+        setQuery("");
+        setOpen(false);
+        setRelations({});
+        onUserSelect?.(exact);
+      } catch (error) {
+        console.error("QR lookup error:", error);
+        notify("Couldn’t look up that Eclipse ID. Scan it again.", "error");
+      }
+    },
+    [notify, onUserSelect]
+  );
+
+  const closeScanner = useCallback(() => setScannerOpen(false), []);
+
   return (
     <MotionConfig reducedMotion="user">
       <div ref={containerRef} className="relative font-sans">
-        <label className="input w-full rounded-xl border-line bg-base-100 focus-within:border-copper ">
-          <Search size={16} strokeWidth={1.5} className="text-muted" />
+        <label className="search-field">
+          <Search size={16} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
           <input
+            ref={inputRef}
             type="text"
             role="combobox"
             aria-expanded={expanded}
@@ -179,7 +210,10 @@ const UserSearch = ({ onUserSelect }) => {
             aria-activedescendant={activeIndex >= 0 ? `search-result-${activeIndex}` : undefined}
             aria-label="Search by Eclipse ID"
             placeholder="Search by Eclipse ID"
-            className ="focus:outline-none focus:ring-0"
+            className="text-message"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -188,28 +222,38 @@ const UserSearch = ({ onUserSelect }) => {
             onFocus={() => setOpen(true)}
             onKeyDown={handleKeyDown}
           />
-          <AnimatePresence>
-            {query && (
-              <motion.button
-                type="button"
-                className="btn btn-ghost btn-xs btn-square rounded-lg"
-                aria-label="Clear search"
-                onClick={clearSearch}
-                initial={{ opacity: 0, scale: 0.98 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0 }}
-              >
-                <X size={14} strokeWidth={1.5} />
-              </motion.button>
-            )}
-          </AnimatePresence>
+          {query && (
+            <button
+              type="button"
+              className={ICON_BUTTON}
+              aria-label="Clear search"
+              onClick={() => {
+                clearSearch();
+                inputRef.current?.focus();
+              }}
+            >
+              <X size={16} strokeWidth={1.5} />
+            </button>
+          )}
+          <button
+            type="button"
+            className={ICON_BUTTON}
+            aria-label="Scan QR code"
+            title="Scan QR code"
+            onClick={() => {
+              setOpen(false);
+              setScannerOpen(true);
+            }}
+          >
+            <ScanQrCode size={16} strokeWidth={1.5} />
+          </button>
         </label>
 
         <AnimatePresence>
           {expanded && (
             <motion.div
               id="user-search-results"
-              className="absolute inset-x-0 top-full z-30 mt-2 max-h-80 overflow-y-auto rounded-2xl border border-line bg-elevated p-1.5 shadow-lg"
+              className="absolute inset-x-0 top-full z-30 mt-2 max-h-80 overflow-y-auto rounded-lg border border-line bg-elevated p-1 shadow-menu"
               initial={{ opacity: 0, y: -4 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
@@ -219,18 +263,22 @@ const UserSearch = ({ onUserSelect }) => {
                 <div role="status" aria-label="Searching" className="space-y-3 p-2">
                   {[0, 1, 2].map((row) => (
                     <div key={row} className="flex items-center gap-3">
-                      <div className="skeleton h-10 w-10 shrink-0 rounded-full" />
+                      <div className="size-10 shrink-0 animate-pulse rounded-full bg-selected" />
                       <div className="flex-1 space-y-2">
-                        <div className="skeleton h-3 w-1/2 rounded-md" />
-                        <div className="skeleton h-3 w-1/3 rounded-md" />
+                        <div className="h-3 w-1/2 animate-pulse rounded-md bg-selected" />
+                        <div className="h-3 w-1/3 animate-pulse rounded-md bg-selected" />
                       </div>
                     </div>
                   ))}
                 </div>
               )}
-              {status === "error" && <p className="p-4 text-center text-sm text-muted">Search didn’t load.</p>}
+              {status === "error" && (
+                <p role="alert" className="p-4 text-center text-body text-fg-muted">
+                  Couldn’t search. Check your connection and try again.
+                </p>
+              )}
               {status === "done" && !results.length && (
-                <p className="wrap-break-word p-4 text-center text-sm text-muted">No results for “{term}”.</p>
+                <p className="wrap-break-word p-4 text-center text-body text-fg-muted">No results for “{term}”.</p>
               )}
               {status === "done" && results.length > 0 && (
                 <ul>
@@ -243,7 +291,7 @@ const UserSearch = ({ onUserSelect }) => {
                       <motion.li
                         key={user.id}
                         id={`search-result-${index}`}
-                        className="relative flex items-center gap-2 rounded-xl pr-2"
+                        className="relative flex items-center gap-2 rounded-md pr-2"
                         initial={{ opacity: 0, y: 4 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ delay: Math.min(index, 5) * 0.03, duration: 0.16 }}
@@ -252,27 +300,27 @@ const UserSearch = ({ onUserSelect }) => {
                         {activeIndex === index && (
                           <motion.span
                             layoutId="search-highlight"
-                            className="absolute inset-0 rounded-xl bg-selected"
+                            className="absolute inset-0 rounded-md bg-selected"
                             transition={{ duration: 0.12, ease: EASE }}
                           />
                         )}
-                        <button type="button" className="relative flex min-w-0 flex-1 items-center gap-3 rounded-xl p-2 text-left" onClick={() => openChat(user)}>
+                        <button type="button" className="relative flex min-w-0 flex-1 items-center cursor-pointer gap-3 rounded-md p-2 text-left" onClick={() => openChat(user)}>
                           <ResultAvatar user={user} />
                           <span className="min-w-0">
-                            <span className="block truncate text-sm font-medium">{user.displayName}</span>
-                            <span className="block truncate font-mono text-xs text-muted">@{user.eclipseId}</span>
-                            {user.username && <span className="block truncate text-xs text-muted">{user.username}</span>}
+                            <span className="block truncate text-label">{user.displayName}</span>
+                            <span className="block truncate font-mono text-mono text-fg-muted">@{user.eclipseId}</span>
+                            {user.username && <span className="block truncate text-micro text-fg-muted">{user.username}</span>}
                           </span>
                         </button>
                         <button
                           type="button"
-                          className="btn btn-ghost btn-sm btn-square relative rounded-xl"
+                          className="relative grid size-9 shrink-0 cursor-pointer place-items-center rounded-md text-fg-muted hover:bg-hover hover:text-fg disabled:cursor-default disabled:opacity-40 pointer-coarse:size-11"
                           title={action.label}
                           aria-label={`${action.label}: ${user.displayName}`}
                           disabled={busy || action.disabled}
                           onClick={() => sendRequest(user)}
                         >
-                          {busy ? <span className="loading loading-dots loading-xs" /> : <Icon size={16} strokeWidth={1.5} />}
+                          <Icon size={16} strokeWidth={1.5} className={busy ? "animate-pulse" : undefined} />
                         </button>
                       </motion.li>
                     );
@@ -285,22 +333,31 @@ const UserSearch = ({ onUserSelect }) => {
       </div>
 
       {createPortal(
-        <div className="toast toast-center toast-bottom pointer-events-none bottom-20 z-50 min-h-0 w-full max-w-sm font-sans shadow-none md:bottom-0">
+        <div className="pointer-events-none fixed inset-x-0 bottom-20 z-50 flex justify-center px-4 font-sans md:bottom-4">
           <AnimatePresence>
             {toast && (
               <motion.div
                 key={toast.id}
                 role={toast.type === "error" ? "alert" : "status"}
-                className="alert pointer-events-auto flex rounded-xl border-0 bg-base-content text-sm text-base-100 shadow-lg"
+                className="pointer-events-auto flex w-full max-w-90 items-center gap-3 rounded-lg bg-(--toast-bg) px-3 py-2 text-body text-(--toast-text) shadow-menu"
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 8 }}
                 transition={{ duration: 0.18, ease: EASE }}
               >
-                {toast.type === "error" ? <CircleAlert size={16} /> : <Check size={16} />}
-                <span className="flex-1 whitespace-normal">{toast.message}</span>
-                <button type="button" className="btn btn-ghost btn-xs btn-square rounded-lg" aria-label="Dismiss" onClick={() => setToast(null)}>
-                  <X size={14} />
+                {toast.type === "error" ? (
+                  <CircleAlert size={16} strokeWidth={1.5} className="shrink-0" />
+                ) : (
+                  <Check size={16} strokeWidth={1.5} className="shrink-0" />
+                )}
+                <span className="min-w-0 flex-1 wrap-break-word">{toast.message}</span>
+                <button
+                  type="button"
+                  className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-md"
+                  aria-label="Dismiss"
+                  onClick={() => setToast(null)}
+                >
+                  <X size={16} strokeWidth={1.5} />
                 </button>
               </motion.div>
             )}
@@ -308,6 +365,11 @@ const UserSearch = ({ onUserSelect }) => {
         </div>,
         document.body
       )}
+      <QrScannerModal
+        isOpen={scannerOpen}
+        onClose={closeScanner}
+        onScan={handleQrScan}
+      />
     </MotionConfig>
   );
 };

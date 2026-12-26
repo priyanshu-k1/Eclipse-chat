@@ -32,7 +32,7 @@ const GUIDE = [
   { title: "Shared files", expression: "thinking", text: "A shared file can be downloaded only when the sender allows it. Files stay on the server for 24 hours." },
   { title: "Screenshots", expression: "serious", text: "We block screenshots wherever we can. If we detect an attempt to bypass this, the other person is notified." },
   { title: "Linked devices", expression: "proud", text: "You can link up to 5 devices. Each device has its own unique encryption key." },
-  { title: "Constant improvement", expression: "proud", text: "At Eclipse, we are constantly working to improve our systemss and add new features.", },
+  { title: "Constant improvement", expression: "proud", text: "At Eclipse, we are constantly working to improve our systems and add new features.", },
   {title:"An app build for the community", expression: "unity", text: "Eclipse is built by the community, for the community. We welcome contributions and feedback from our users. Any ideas let us know!", },
   { title: "Your feedback", expression: "agree", text: "We value your feedback. Please reach out to us with any suggestions or issues you encounter.", },
   {title:"Let's make Eclipse a home for everyone", expression: "community", text: "We are committed to creating a safe and inclusive environment for all users. Let's work together to make Eclipse a welcoming space for everyone.", },

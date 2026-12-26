@@ -10,6 +10,7 @@ import LoadingPage from './components/pages/LoadingPage.jsx';
 import DeviceGate from './components/pages/DeviceGate.jsx';
 import PrivacyPolicy from './components/pages/PrivacyPolicy';
 import TermsOfService from './components/pages/TermsOfService';
+import AddRedirect from './components/pages/AddRedirect.jsx';
 
 
 function App() {
@@ -21,6 +22,7 @@ function App() {
         <Route path="/signup" element={<SignUp />} />
         <Route path="/login" element={<Login />} />
         <Route path="/chats" element={<DeviceGate><Chats/></DeviceGate>} />
+        <Route path="/add/:eclipseId" element={<AddRedirect />} />
         <Route path="/privacy-policy" element={<PrivacyPolicy />} />
         <Route path="/terms-of-service" element={<TermsOfService />} />
         <Route path="*" element={<NotFound />} />

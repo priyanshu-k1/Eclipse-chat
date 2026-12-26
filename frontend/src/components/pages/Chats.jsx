@@ -243,6 +243,32 @@ const Chats = () => {
   }, [loadSession]);
 
   useEffect(() => {
+    if (status !== "ready" || !user) return;
+    const pendingId = sessionStorage.getItem("pendingAddEclipseId");
+    if (!pendingId) return;
+    sessionStorage.removeItem("pendingAddEclipseId");
+
+    if (pendingId.toLowerCase() === user.eclipseId?.toLowerCase()) return;
+
+    const openPendingUser = async () => {
+      try {
+        const res = await api(`/users/search?q=${encodeURIComponent(pendingId)}`);
+        if (!res.ok) return;
+        const users = (await res.json()).users || [];
+        const exact = users.find((u) => u.eclipseId?.toLowerCase() === pendingId.toLowerCase());
+        if (exact) {
+          setSelectedUser(exact);
+          fetchConversations();
+        }
+      } catch (error) {
+        console.error("Pending add lookup error:", error);
+      }
+    };
+
+    openPendingUser();
+  }, [status, user, fetchConversations]);
+
+  useEffect(() => {
     if (status !== "ready") return;
     const polling = setInterval(() => {
       fetchConversations();

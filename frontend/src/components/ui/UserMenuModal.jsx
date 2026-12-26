@@ -1,23 +1,7 @@
 import { useRef, useEffect, useState, useId } from "react";
-import {
-  X,
-  ChevronLeft,
-  ChevronRight,
-  Copy,
-  Check,
-  User,
-  Laptop,
-  LogOut,
-  Trash2,
-  FileText,
-  BookText,
-  ShieldCheck,
-  Terminal,
-  Bug,
-  Image as ImageIcon
+import {X,ChevronLeft,ChevronRight,User,Laptop,LogOut,
+Trash2,FileText,BookText,ShieldCheck,Terminal,Bug,Image as ImageIcon,QrCode
 } from "lucide-react";
-
-import DeleteAccountModal from "../ui/DeleteAccountModal";
 import EditProfileModal from "../ui/EditProfileModal";
 import SessionManagementModal from "../ui/SessionManagementModal";
 import DevicesPanel from "../ui/DevicesPanel";
@@ -26,6 +10,8 @@ import ThemeToggle from "../ui/ThemeToggle";
 import DeveloperInfo from "../ui/DeveloperInfo";
 import BugAndReportSection from "../ui/BugAndReportSection";
 import WallpaperToggle from "../ui/WallpaperToggle";
+import DeleteAccountModal from "../ui/DeleteAccountModal";
+import ShareQrPanel from "../ui/ShareQrPanel";
 
 const API_BASE =  import.meta.env.VITE_API_URL ||  "http://localhost:5001/api";
 
@@ -56,6 +42,7 @@ const getInitials = (name) => {
 };
 
 const VIEW_TITLES = {
+  share: "Share ID & QR code",
   wallpaper: "Wallpaper",
   edit: "Edit profile",
   sessions: "Sessions",
@@ -79,6 +66,7 @@ const GROUPS = [
   {
     title: "Account",
     items: [
+      { id: "share", title: "Share ID & QR code", description: "Show your QR code or share on WhatsApp.", Icon: QrCode },
       { id: "edit", title: "Edit profile", description: "Update your name, password and avatar.", Icon: User },
       { id: "sessions", title: "Sessions", description: "See and manage where you're signed in.", Icon: Laptop },
       { id: "devices", title: "Devices & encryption", description: "Linked devices and your recovery code.", Icon: ShieldCheck },
@@ -115,7 +103,6 @@ const GROUPS = [
 
 const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAccount }) => {
   const [view, setView] = useState("home");
-  const [copied, setCopied] = useState(false);
   const titleId = useId();
   const closeRef = useRef(null);
   const cancelLogoutRef = useRef(null);
@@ -126,7 +113,6 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
   if (wasOpen !== isOpen) {
     setWasOpen(isOpen);
     setView("home");
-    setCopied(false);
   }
 
   const historyDepth = !isOpen ? 0 : view === "home" ? 1 : 2;
@@ -188,16 +174,7 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
     };
   }, []);
 
-  const copyId = async () => {
-    if (!propUser?.eclipseId) return;
-    try {
-      await navigator.clipboard.writeText(propUser.eclipseId);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch (error) {
-      console.error("Copy failed:", error);
-    }
-  };
+ 
 
   const handleUpdateProfile = async (updateData) => {
     try {
@@ -309,21 +286,9 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
                       className="truncate font-mono text-mono text-fg-muted"
                       title={propUser?.eclipseId || ""}
                     >
-                      {propUser?.eclipseId || "No ID"}
+                      Eclipse-ID: <span className="text-accent">{propUser?.eclipseId || "No ID"}</span>
                     </p>
-                    <button
-                      type="button"
-                      className="btn-sm shrink-0 hover:text-accent  disabled:opacity-50"
-                      onClick={copyId}
-                      disabled={!propUser?.eclipseId}
-                      aria-label={copied ? "Copied" : "Copy your ID"}
-                    >
-                      {copied ? (
-                        <Check size={16} strokeWidth={1.5} aria-hidden="true" />
-                      ) : (
-                        <Copy size={16} strokeWidth={1.5} aria-hidden="true" />
-                      )}
-                    </button>
+                  
                   </div>
                 </div>
                <button
@@ -340,6 +305,7 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
                   <section key={title} className="mt-4 first:mt-0">
                     <h3 className="settings-title px-2 text-caption! font-medium! text-fg-muted">{title}</h3>
                     {title === "Appearance" && <ThemeToggle />}
+                    
                     <div className={`settings-group ${title === "Appearance" ? "mt-2" : ""}`}>
                       {items.map(({ id, title: itemTitle, description, Icon, destructive }) => {
                         const selected = view === id;
@@ -413,6 +379,7 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
                 )}
 
                 {view === "wallpaper" && <WallpaperToggle className="p-4 sm:p-6" onExit={() => onClose()} />}
+                <ShareQrPanel isOpen={view === "share"} user={propUser} />
                 <SessionManagementModal isOpen={view === "sessions"} onClose={() => setView("home")} />
                 <DevicesPanel isOpen={view === "devices"} />
                 <LegalitiesModal isOpen={view === "terms" || view === "privacy"} type={view === "privacy" ? "privacy" : "terms"} />
@@ -422,6 +389,7 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
                   onClose={() => setView("home")}
                   onDeleteAccount={onDeleteAccount}
                 />
+                
                 <EditProfileModal
                   isOpen={view === "edit"}
                   onClose={() => setView("home")}
@@ -429,6 +397,7 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
                   onUpdateProfile={handleUpdateProfile}
                 />
                 <BugAndReportSection isOpen={view === "BugAndSupport"} onClose={() => setView("home")} />
+                  
               </div>
             </section>
           </div>
