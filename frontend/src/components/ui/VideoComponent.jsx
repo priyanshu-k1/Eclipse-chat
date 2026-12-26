@@ -241,7 +241,7 @@ const VideoComponent = ({ src, fileName = "Video" }) => {
   };
 
   return (
-    <ProtectedContent className="w-72 max-w-full">
+    <ProtectedContent className="w-72 max-w-full" notifyOnContextMenu={false}>
       <div
         ref={stageRef}
         className={`relative overflow-hidden bg-black text-white ${

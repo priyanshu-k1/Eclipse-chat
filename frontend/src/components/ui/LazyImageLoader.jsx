@@ -74,6 +74,7 @@ const LazyImageLoader = ({
       )}
       {visible && (
         <ProtectedContent
+          notifyOnContextMenu={false}
           children={
             <img
               key={attempt}

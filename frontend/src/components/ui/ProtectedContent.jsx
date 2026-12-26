@@ -289,11 +289,15 @@ export const onCaptureAttempt = (listener) => {
   };
 };
 
-const ProtectedContent = ({ children, className = '', style, containerRef, ...rest }) => {
+const ProtectedContent = ({ children, className = '', style, containerRef, notifyOnContextMenu = true, ...rest }) => {
   const concealed = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const block = (event) => {
     event.preventDefault();
     showNotice();
+  };
+  const blockContextMenu = (event) => {
+    event.preventDefault();
+    if (notifyOnContextMenu) showNotice();
   };
 
   return (
@@ -304,7 +308,7 @@ const ProtectedContent = ({ children, className = '', style, containerRef, ...re
       style={style}
       data-concealed={concealed}
       draggable={false}
-      onContextMenu={block}
+      onContextMenu={blockContextMenu}
       onDragStart={block}
       onDrop={block}
       onCopy={block}

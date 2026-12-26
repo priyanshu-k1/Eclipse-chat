@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import ProtectedContent from "./ProtectedContent";
 
 const EDGE = 12;
 const GAP = 8;
@@ -120,8 +121,8 @@ const MessageContextMenu = ({ anchor, align, items, onSelect, onClose }) => {
         className="absolute bg-scrim backdrop-blur-md transition-opacity duration-200 starting:opacity-0"
         aria-hidden="true"
       />
-      <div
-        ref={previewRef}
+      <ProtectedContent
+        containerRef={previewRef}
         className="pointer-events-none absolute transition-[translate] duration-200 ease-out"
         aria-hidden="true"
         inert
