@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
-import { Check, CircleAlert, Copy, Download, KeyRound, ShieldCheck } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
+import { Check, CircleAlert, Copy, Download } from "lucide-react";
 import { DeviceContext, DeviceError, deviceManager } from "../../crypto/index.js";
 
 const API_URL = `${import.meta.env.VITE_API_URL || "http://localhost:5001"}/api`;
 
-const primaryButton =
-  "inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-accent-solid px-5 text-[15px] font-medium text-on-accent transition-colors hover:bg-accent-solid-hover active:brightness-95 disabled:pointer-events-none disabled:opacity-60";
-const secondaryButton =
-  "inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-selected px-5 text-[15px] font-medium text-fg transition-colors hover:bg-[color-mix(in_oklab,var(--selected)_88%,var(--text)_12%)] disabled:pointer-events-none disabled:opacity-60";
-const inputClass =
-  "h-11 w-full rounded-md border border-control bg-surface px-3 font-mono text-[16px] uppercase tracking-wider text-fg outline-none transition-colors placeholder:text-fg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50 aria-[invalid=true]:border-danger sm:text-[15px]";
+const buttonBase =
+  "inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-md px-5 text-[0.9375rem] font-medium transition-colors disabled:pointer-events-none disabled:opacity-40";
+const primaryButton = `${buttonBase} bg-accent-solid text-on-accent hover:bg-accent-solid-hover active:bg-[color-mix(in_oklab,var(--accent-solid)_88%,black)]`;
+const secondaryButton = `${buttonBase} bg-selected text-fg hover:bg-[color-mix(in_oklab,var(--selected)_90%,var(--text)_10%)] active:bg-[color-mix(in_oklab,var(--selected)_82%,var(--text)_18%)]`;
+const ghostButton = `${buttonBase} text-fg-muted hover:bg-hover hover:text-fg active:bg-selected`;
+const panelClass = "mt-6 overflow-hidden rounded-lg bg-surface";
+const codeClass = "px-4 py-6 text-center font-mono text-fg tabular-nums";
 
 const CHECKING = { name: "checking" };
 
@@ -36,32 +38,67 @@ const errorCopy = (error) => {
   return { message: "Couldn't reach Eclipse. Check your connection and try again.", canRetry: true };
 };
 
-const Shell = ({ icon: Icon = ShieldCheck, title, children }) => (
-  <div className="flex min-h-svh flex-col items-center justify-center bg-bg px-5 py-10 text-fg">
-    <div className="w-full max-w-md">
-      <span className="grid size-10 place-items-center rounded-full bg-selected text-fg">
-        <Icon size={20} strokeWidth={1.5} aria-hidden="true" />
-      </span>
-      <h1 className="mt-4 text-title-2">{title}</h1>
+const BrandMark = ({ size = 32, loading = false }) => {
+  const maskId = useId();
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      className={`shrink-0 text-accent ${loading ? "brand-loader" : ""}`}
+    >
+      <mask id={maskId}>
+        <rect width="24" height="24" fill="white" />
+        <circle className={loading ? "brand-loader-occluder" : undefined} cx="15.5" cy="9" r="8" fill="black" />
+      </mask>
+      <circle cx="11.5" cy="12.5" r="9" fill="currentColor" mask={`url(#${maskId})`} />
+    </svg>
+  );
+};
+
+const Enter = ({ className, children }) => {
+  const reduceMotion = useReducedMotion();
+  return (
+    <motion.div
+      className={className}
+      initial={{ opacity: 0, y: reduceMotion ? 0 : 4 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: reduceMotion ? 0.1 : 0.18, ease: [0.2, 0, 0, 1] }}
+    >
       {children}
-    </div>
-  </div>
+    </motion.div>
+  );
+};
+
+const Shell = ({ mark = <BrandMark />, title, children }) => (
+  <main className="flex min-h-dvh flex-col items-center overflow-y-auto bg-bg px-4 py-8 text-fg md:px-6">
+    <Enter className="my-auto w-full max-w-md">
+      {mark}
+      <h1 className="mt-5 text-title-1">{title}</h1>
+      {children}
+    </Enter>
+  </main>
 );
 
 const ErrorLine = ({ children }) => (
-  <div role="alert" className="mt-4 flex items-start gap-2.5 rounded-lg bg-danger-soft px-3.5 py-3 text-body text-fg">
+  <div role="alert" className="mt-4 flex items-start gap-2 rounded-md bg-danger-soft px-3 py-2.5 text-body text-fg">
     <CircleAlert size={16} strokeWidth={1.5} className="mt-0.5 shrink-0 text-danger" aria-hidden="true" />
     <span>{children}</span>
   </div>
 );
 
 const Checking = () => (
-  <Shell title="Securing this device">
-    <p className="mt-2 flex items-center gap-3 text-body text-fg-muted" role="status" aria-live="polite">
-      <span className="loading loading-spinner loading-sm" aria-hidden="true" />
-      Setting up your encryption keys. This only takes a moment.
-    </p>
-  </Shell>
+  <main className="flex min-h-dvh items-center justify-center bg-bg px-4 text-fg">
+    <Enter className="flex max-w-xs flex-col items-center text-center">
+      <BrandMark size={48} loading />
+      <div role="status">
+        <h1 className="mt-6 text-title-3">Securing this device</h1>
+        <p className="mt-1 text-body text-fg-muted">Setting up your encryption keys. This only takes a moment.</p>
+      </div>
+    </Enter>
+  </main>
 );
 
 const RecoveryCodeStep = ({ ctx, token, onDone, onLogout }) => {
@@ -69,14 +106,17 @@ const RecoveryCodeStep = ({ ctx, token, onDone, onLogout }) => {
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [copyError, setCopyError] = useState("");
+  const codeGroups = ctx.recoveryCode.split(/(?<=-)/);
 
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(ctx.recoveryCode);
       setCopied(true);
+      setCopyError("");
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      setError("Couldn't copy. Select the code and copy it manually.");
+      setCopyError("Couldn't copy. Select the code and copy it manually.");
     }
   };
 
@@ -100,34 +140,42 @@ const RecoveryCodeStep = ({ ctx, token, onDone, onLogout }) => {
   };
 
   return (
-    <Shell icon={KeyRound} title="Save your recovery code">
+    <Shell title="Save your recovery code">
       <p className="mt-2 text-body text-fg-muted">
-        Your messages are locked with keys that live only on your devices. If you lose them all, this code is the only
-        way to get your account's keys back. Eclipse can't recover it for you.
+        This code is the only way to restore your account's keys if you lose every device. Eclipse can't recover it for
+        you.
       </p>
 
-      <p
-        className="mt-5 select-all break-all rounded-lg border border-line bg-surface p-4 text-center font-mono text-[17px] leading-7 tracking-wider text-fg"
-        aria-label="Recovery code"
-      >
-        {ctx.recoveryCode}
-      </p>
-
-      <div className="mt-3 flex gap-2">
-        <button type="button" onClick={copy} className={`${secondaryButton} flex-1`}>
-          {copied ? <Check size={16} strokeWidth={1.5} aria-hidden="true" /> : <Copy size={16} strokeWidth={1.5} aria-hidden="true" />}
-          {copied ? "Copied" : "Copy"}
-        </button>
-        <button type="button" onClick={download} className={`${secondaryButton} flex-1`}>
-          <Download size={16} strokeWidth={1.5} aria-hidden="true" />
-          Download
-        </button>
+      <div className={panelClass}>
+        <div role="group" aria-label="Recovery code">
+          <p className={`${codeClass} select-all! text-[1.0625rem] leading-8 tracking-wider **:select-all!`}>
+            <span className="inline-block max-w-[22ch]">
+              {codeGroups.map((group, index) => (
+                <span key={index} className={codeGroups.length > 1 ? "inline-block" : "break-all"}>
+                  {group}
+                </span>
+              ))}
+            </span>
+          </p>
+        </div>
+        <div className="flex gap-1 border-t border-line p-1">
+          <button type="button" onClick={copy} className={`${ghostButton} flex-1`}>
+            {copied ? <Check size={16} strokeWidth={1.5} aria-hidden="true" /> : <Copy size={16} strokeWidth={1.5} aria-hidden="true" />}
+            <span aria-live="polite">{copied ? "Copied" : "Copy"}</span>
+          </button>
+          <button type="button" onClick={download} className={`${ghostButton} flex-1`}>
+            <Download size={16} strokeWidth={1.5} aria-hidden="true" />
+            Download
+          </button>
+        </div>
       </div>
 
-      <label className="mt-5 flex cursor-pointer items-start gap-3 text-body">
+      {copyError && <ErrorLine>{copyError}</ErrorLine>}
+
+      <label className="mt-4 flex min-h-11 cursor-pointer items-center gap-3 text-body">
         <input
           type="checkbox"
-          className="checkbox checkbox-sm mt-0.5"
+          className="checkbox checkbox-sm rounded-sm border-control checked:border-accent-solid checked:bg-accent-solid checked:text-on-accent"
           checked={saved}
           onChange={(e) => setSaved(e.target.checked)}
           disabled={busy}
@@ -137,10 +185,10 @@ const RecoveryCodeStep = ({ ctx, token, onDone, onLogout }) => {
 
       {error && <ErrorLine>{error}</ErrorLine>}
 
-      <button type="button" onClick={submit} disabled={!saved || busy} className={`${primaryButton} mt-5 w-full`}>
+      <button type="button" onClick={submit} disabled={!saved || busy} className={`${primaryButton} mt-4 w-full`}>
         {busy ? "Finishing setup\u2026" : error ? "Try again" : "Continue"}
       </button>
-      <button type="button" onClick={onLogout} disabled={busy} className="mt-3 w-full text-body text-fg-muted hover:text-fg">
+      <button type="button" onClick={onLogout} disabled={busy} className={`${ghostButton} mt-2 w-full`}>
         Log out
       </button>
     </Shell>
@@ -180,30 +228,30 @@ const AwaitingStep = ({ ctx, token, onReady, onRestart, onRecover, onLogout }) =
   return (
     <Shell title="Approve this device">
       <p className="mt-2 text-body text-fg-muted">
-        Open Eclipse on a device you're already signed in on, go to <strong className="font-medium text-fg">Account &rarr;
-        Devices &amp; encryption</strong>, and check that it shows this code.
+        Open Eclipse on a device you're already signed in on, go to{" "}
+        <strong className="font-medium text-fg">Account &rarr; Devices &amp; encryption</strong>, and check that it shows
+        this code.
       </p>
 
-      <p
-        className="mt-5 rounded-lg border border-line bg-surface p-4 text-center font-mono text-[22px] leading-8 tracking-[0.12em] text-fg"
-        aria-label="Safety code"
-      >
-        {ctx.safety}
-      </p>
+      <div className={panelClass}>
+        <div role="group" aria-label="Safety code">
+          <p className={`${codeClass} px-2! text-[clamp(1rem,5vw,1.375rem)] leading-8 tracking-wider`}>{ctx.safety}</p>
+        </div>
+        <p className="flex items-center justify-center gap-2 border-t border-line px-4 py-3 text-caption text-fg-muted" role="status">
+          <BrandMark size={16} loading />
+          Waiting for approval&hellip;
+        </p>
+      </div>
+
       <p className="mt-3 text-caption text-fg-muted">
-        Only approve if the codes match exactly. If they don't, don't approve and sign out here.
+        Approve only if the codes match exactly. If they don't, don't approve, and log out here.
       </p>
 
-      <p className="mt-6 flex items-center gap-3 text-body text-fg-muted" role="status" aria-live="polite">
-        <span className="loading loading-spinner loading-sm" aria-hidden="true" />
-        Waiting for approval&hellip;
-      </p>
-
-      <div className="mt-6 flex flex-col gap-2 sm:flex-row">
-        <button type="button" onClick={onRecover} className={`${secondaryButton} flex-1`}>
+      <div className="mt-6 flex flex-col gap-2">
+        <button type="button" onClick={onRecover} className={`${secondaryButton} w-full`}>
           Use recovery code
         </button>
-        <button type="button" onClick={onLogout} className={`${secondaryButton} flex-1`}>
+        <button type="button" onClick={onLogout} className={`${ghostButton} w-full`}>
           Log out
         </button>
       </div>
@@ -234,12 +282,12 @@ const RecoverStep = ({ ctx, token, onReady, onBack }) => {
   };
 
   return (
-    <Shell icon={KeyRound} title="Use your recovery code">
+    <Shell title="Use your recovery code">
       <p className="mt-2 text-body text-fg-muted">
         Enter the recovery code you saved when you set up Eclipse. This restores your keys on this device.
       </p>
-      <form onSubmit={submit} className="mt-5">
-        <label htmlFor="recovery-code" className="mb-1.5 block text-label">
+      <form onSubmit={submit} className="mt-6">
+        <label htmlFor="recovery-code" className="field-label">
           Recovery code
         </label>
         <input
@@ -255,13 +303,19 @@ const RecoverStep = ({ ctx, token, onReady, onBack }) => {
           spellCheck={false}
           disabled={busy}
           aria-invalid={error ? "true" : undefined}
-          className={inputClass}
+          aria-describedby={error ? "recovery-code-error" : undefined}
+          className="field h-11 select-text! font-mono text-[1rem] uppercase tracking-wider"
         />
-        {error && <ErrorLine>{error}</ErrorLine>}
-        <button type="submit" disabled={busy || !code.trim()} className={`${primaryButton} mt-5 w-full`}>
+        {error && (
+          <p id="recovery-code-error" role="alert" className="field-error">
+            <CircleAlert size={16} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
+            <span>{error}</span>
+          </p>
+        )}
+        <button type="submit" disabled={busy || !code.trim()} className={`${primaryButton} mt-6 w-full`}>
           {busy ? "Restoring\u2026" : "Restore"}
         </button>
-        <button type="button" onClick={onBack} disabled={busy} className="mt-3 w-full text-body text-fg-muted hover:text-fg">
+        <button type="button" onClick={onBack} disabled={busy} className={`${ghostButton} mt-2 w-full`}>
           Back
         </button>
       </form>
@@ -272,8 +326,13 @@ const RecoverStep = ({ ctx, token, onReady, onBack }) => {
 const FailedStep = ({ error, onRetry, onLogout }) => {
   const { message, canRetry } = errorCopy(error);
   return (
-    <Shell icon={CircleAlert} title="Couldn't secure this device">
-      <p className="mt-2 text-body text-fg-muted">{message}</p>
+    <Shell
+      mark={<CircleAlert size={32} strokeWidth={1.5} className="text-danger" aria-hidden="true" />}
+      title="Couldn't secure this device"
+    >
+      <p role="alert" className="mt-2 text-body text-fg-muted">
+        {message}
+      </p>
       <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <button type="button" onClick={onLogout} className={`${secondaryButton} w-full sm:w-auto`}>
           Log out
@@ -328,7 +387,6 @@ const DeviceGate = ({ children }) => {
   }, [token, attempt, show]);
 
   if (!token) return <Navigate to="/login" replace />;
-
   switch (view.name) {
     case "ready":
       return <DeviceContext.Provider value={view.ctx}>{children}</DeviceContext.Provider>;
