@@ -333,7 +333,7 @@ const ConnectionRequestsModal = ({ isOpen, onClose }) => {
             <button
               ref={closeRef}
               type="button"
-              className="btn btn-ghost btn-icon btn-sm -mr-2 -mt-1 shrink-0"
+              className="-mr-2 -mt-1 shrink-0 text-danger hover:text-danger/90 hover:rotate-90 transition-all duration-150 ease-in-out"
               onClick={onClose}
               aria-label="Close"
             >

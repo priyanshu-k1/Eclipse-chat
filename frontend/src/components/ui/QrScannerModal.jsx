@@ -129,7 +129,7 @@ const ScannerDialog = ({ onClose, onScan }) => {
           <button
             ref={closeRef}
             type="button"
-            className="grid size-9 cursor-pointer place-items-center rounded-md text-fg-muted hover:bg-selected hover:text-fg pointer-coarse:size-11"
+            className="grid size-9 cursor-pointer place-items-center text-danger hover:rotate-90 transition-all duration-150 ease-in-out"
             onClick={onClose}
             aria-label="Close scanner"
           >
