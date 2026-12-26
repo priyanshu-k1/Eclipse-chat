@@ -343,6 +343,15 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
                     </div>
                   </section>
                 ))}
+                <footer className="mt-6 border-t border-fg-muted/15 px-2 pt-4 flex items-center justify-between flex-col">
+                  <div className="flex items-center gap-2 text-xs font-medium text-accent">
+                    <BrandMark className="h-4 w-4 shrink-0" />
+                    <span>Eclipse Chat</span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-fg-subtle">
+                    &copy; {new Date().getFullYear()} All rights reserved.
+                  </p>
+                </footer>
               </div>
             </nav>
             <section
@@ -402,6 +411,7 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
             </section>
           </div>
         </div>
+        
       </div>
       {view === "logout" && (
         <div
@@ -441,7 +451,9 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
             </div>
           </div>
         </div>
+        
       )}
+      
     </>
   );
 };
