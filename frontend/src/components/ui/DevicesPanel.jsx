@@ -224,7 +224,7 @@ const DevicesPanel = ({ isOpen }) => {
                 )}
                 <button
                   type="button"
-                  className="btn btn-sm flex-1"
+                  className="bg-accent p-1.5 rounded-2xl flex-1"
                   disabled={busyId === promotable.deviceId}
                   onClick={() => {
                     if (confirmId !== "promote") return setConfirmId("promote");
