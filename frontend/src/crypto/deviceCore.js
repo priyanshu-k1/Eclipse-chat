@@ -213,6 +213,7 @@ export const createDeviceCore = ({ vz, store, locks = null }) => {
     text: content.text,
     undecryptable: content.undecryptable,
     reason: content.reason || null,
+    ...(content.replyTo ? { replyTo: content.replyTo } : {}),
     isSeen: false,
     seenAt: null,
     expiresAt: null,
@@ -386,6 +387,7 @@ export const createDeviceCore = ({ vz, store, locks = null }) => {
             record = newMessage(item, {
               text: String(payload.text ?? ''),
               messageType: payload.type || 'text',
+              replyTo: typeof payload.replyTo === 'string' ? payload.replyTo.slice(0, 64) : null,
               undecryptable: false
             });
           } catch (error) {

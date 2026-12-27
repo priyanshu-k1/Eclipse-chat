@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo, useLayoutEffect, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { io } from 'socket.io-client';
-import { Send, ChevronLeft, Lock, MessageSquare, Paperclip, ShieldCheck, Smile, TriangleAlert, X } from 'lucide-react';
+import { Send, ChevronLeft, Lock, MessageSquare, Paperclip, Reply, ShieldCheck, Smile, TriangleAlert, X } from 'lucide-react';
 import MessageBubble from '../ui/MessageBubble';
 import NotificationModal from '../ui/NotificationModal';
 import AddFriendPopup from '../ui/AddFriendPopup';
@@ -188,6 +188,16 @@ const formatExpirationTime = (expiresAt) => {
   return `${seconds}s`;
 };
 
+const describeQuoted = (msg) => {
+  if (!msg || msg.deletedForEveryone || msg.undecryptable) return null;
+  if (msg.messageType !== 'file') return msg.content || null;
+  const type = msg.fileMetadata?.fileType || '';
+  if (type.startsWith('image/')) return 'Photo';
+  if (type.startsWith('video/')) return 'Video';
+  if (type.startsWith('audio/')) return 'Audio';
+  return msg.fileMetadata?.fileName || 'File';
+};
+
 const getStatusText = (status) => {
   switch (status) {
     case 'online':
@@ -201,13 +211,14 @@ const getStatusText = (status) => {
   }
 };
 
-const createOptimisticMessage = (content, sender, recipient) => ({
+const createOptimisticMessage = (content, sender, recipient, replyTo) => ({
   id: `temp-${Date.now()}`,
   content,
   timestamp: new Date().toISOString(),
   sender,
   recipient,
   isOptimistic: true,
+  ...(replyTo ? { replyTo } : {}),
 });
 
 const mergeMessages = (prev, incoming) => {
@@ -252,6 +263,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
   const [isEmojiOpen, setEmojiOpen] = useState(false);
   const [shortcode, setShortcode] = useState(null);
   const [activeSuggestion, setActiveSuggestion] = useState(0);
+  const [reply, setReply] = useState(null);
 
   const rootRef = useRef(null);
   const deliveredRef = useRef(new Set());
@@ -283,10 +295,43 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
   const userStatus = (selectedId && presence[selectedId]) || 'offline';
   const onlineUsers = useMemo(() => Object.keys(presence), [presence]);
   const suggestions = useMemo(() => (shortcode ? searchEmojis(shortcode.query, 6) : []), [shortcode]);
+  const replyingId = reply && reply.peer === selectedId ? reply.id : null;
+  const messagesById = useMemo(() => new Map(messages.map((msg) => [String(msg.id), msg])), [messages]);
+
+  const startReply = useCallback(
+    (messageId) => {
+      setReply({ id: String(messageId), peer: selectedId });
+      textareaRef.current?.focus({ preventScroll: true });
+    },
+    [selectedId]
+  );
+
+  const cancelReply = useCallback(() => {
+    setReply(null);
+    textareaRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  const jumpToMessage = useCallback((messageId) => {
+    const thread = messagesContainerRef.current;
+    const target = thread?.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`);
+    if (!target) return;
+    const area = thread.getBoundingClientRect();
+    const box = target.getBoundingClientRect();
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    thread.scrollTo({
+      top: thread.scrollTop + box.top - area.top - (area.height - box.height) / 2,
+      behavior: calm ? 'auto' : 'smooth',
+    });
+    target.animate(
+      [{ backgroundColor: 'var(--accent-soft)' }, { backgroundColor: 'var(--accent-soft)', offset: 0.6 }, { backgroundColor: 'transparent' }],
+      { duration: 1400 }
+    );
+  }, []);
 
   useEffect(() => {
     setEmojiOpen(false);
     setShortcode(null);
+    setReply(null);
   }, [selectedId]);
 
   useLayoutEffect(() => {
@@ -599,12 +644,16 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         if (document.querySelector('dialog[open]')) return;
+        if (replyingId) {
+          cancelReply();
+          return;
+        }
         onBack();
       }
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [selectedId, onBack]);
+  }, [selectedId, onBack, replyingId, cancelReply]);
 
   useEffect(() => {
     if (selectedId) {
@@ -854,7 +903,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
     if (stickToBottomRef.current) {
       el.scrollTo({ top: el.scrollHeight });
     }
-  }, [messages.length, lastMessageId, isUserTyping, isLoading]);
+  }, [messages.length, lastMessageId, isUserTyping, isLoading, replyingId]);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -983,19 +1032,22 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
 
     setIsSending(true);
     const messageToSend = replaceShortcodes(message.trim());
-    const optimisticMessage = createOptimisticMessage(messageToSend, currentUser, selectedUser);
+    const pendingReply = replyingId ? reply : null;
+    const optimisticMessage = createOptimisticMessage(messageToSend, currentUser, selectedUser, pendingReply?.id);
 
     stickToBottomRef.current = true;
     setMessages((prev) => [...prev, optimisticMessage]);
     setMessage('');
     setShortcode(null);
     setEmojiOpen(false);
+    setReply(null);
     stopTyping();
 
     try {
       await messageManager.sendText(session, {
         recipientEclipseId: selectedUser.eclipseId,
         text: messageToSend,
+        replyTo: pendingReply?.id,
       });
       deliveredRef.current.add(optimisticMessage.id);
       fetchConversation({ silent: true });
@@ -1003,6 +1055,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
     } catch (error) {
       setMessages((prev) => prev.filter((msg) => msg.id !== optimisticMessage.id));
       setMessage(messageToSend);
+      setReply((current) => current || pendingReply);
       if (error?.status || error instanceof MessageError) {
         const config = getNotificationConfig(error);
         showNotification(config.title, error.message, config.type);
@@ -1177,6 +1230,9 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
       : 'End-to-end encrypted';
   const LockIcon = trust.state === 'changed' ? TriangleAlert : trust.state === 'verified' ? ShieldCheck : Lock;
 
+  const authorOf = (msg) => (msg?.sender?.eclipseId === currentId ? 'You' : selectedUser.displayName);
+  const replyTarget = replyingId ? messagesById.get(replyingId) : null;
+
   const placeholder =
     trust.state === 'changed'
       ? 'Review the new security code to keep messaging.'
@@ -1270,7 +1326,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
       )}
 
       <div
-        className="thread-scroll relative min-h-0 flex-1 overscroll-contain"
+        className="thread-scroll relative min-h-0 flex-1 overflow-x-hidden overscroll-contain"
         ref={messagesContainerRef}
         onScroll={handleMessagesScroll}
         aria-busy={isLoading}
@@ -1298,6 +1354,10 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
                     onPermissionChange={handlePermissionChange}
                     onDeleteMessage={handleDeleteMessage}
                     onReact={handleReact}
+                    onReply={startReply}
+                    onQuoteClick={jumpToMessage}
+                    replyAuthor={msg.replyTo ? authorOf(messagesById.get(msg.replyTo)) : undefined}
+                    replyText={msg.replyTo ? describeQuoted(messagesById.get(msg.replyTo)) : undefined}
                     groupPosition={groupPosition}
                     peerName={selectedUser.displayName}
                   />
@@ -1359,6 +1419,25 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
                 </li>
               ))}
             </ul>
+          )}
+
+          {replyingId && (
+            <div className="anim-menu mb-2 flex items-center gap-2 rounded-lg border border-line bg-surface py-2 pl-3 pr-2">
+              <Reply size={16} strokeWidth={1.5} className="shrink-0 text-accent" aria-hidden="true" />
+              <div className="reply-quote mb-0 min-w-0 flex-1" role="status">
+                {describeQuoted(replyTarget) ? (
+                  <>
+                    <span className="block truncate text-label text-fg">Replying to {authorOf(replyTarget)}</span>
+                    <span className="line-clamp-2 wrap-anywhere">{describeQuoted(replyTarget)}</span>
+                  </>
+                ) : (
+                  <span className="italic">Original message unavailable</span>
+                )}
+              </div>
+              <button type="button" className="btn btn-ghost btn-square btn-sm" onClick={cancelReply} aria-label="Cancel reply">
+                <X size={16} strokeWidth={1.5} aria-hidden="true" />
+              </button>
+            </div>
           )}
 
           <form onSubmit={handleSendMessage} className="composer">

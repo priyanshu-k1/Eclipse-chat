@@ -35,7 +35,7 @@ const DownloadRequestDialog = ({ requesterName, fileName, onRespond, onClose }) 
           </h2>
           <button
             type="button"
-            className="btn btn-ghost btn-square btn-sm"
+            className="text-danger hover:rotate-90 hover:scale-120 hover:text-danger/80 transition-all duration-300 ease-in-out rounded-full p-1"
             aria-label="Close"
             onClick={() => dialogRef.current?.close()}
           >
@@ -44,7 +44,7 @@ const DownloadRequestDialog = ({ requesterName, fileName, onRespond, onClose }) 
         </div>
 
         <p className="mt-2 text-body text-fg-muted wrap-anywhere">
-          {requesterName} wants to download {fileName}.
+         <span className="font-semibold text-accent">{requesterName}</span> wants to download {fileName}.
         </p>
 
         {error && (
@@ -55,10 +55,10 @@ const DownloadRequestDialog = ({ requesterName, fileName, onRespond, onClose }) 
         )}
 
         <div className="dialog-actions">
-          <button type="button" className="btn bg-error rounded-2xl" disabled={busy} onClick={() => respond("deny")} autoFocus>
+          <button type="button" className="bg-danger hover:bg-danger/80 rounded-2xl transition-colors duration-150 ease-in-out py-2.5 px-3.5" disabled={busy} onClick={() => respond("deny")} autoFocus>
             Deny
           </button>
-          <button type="button" className="btn bg-accent rounded-2xl" disabled={busy} onClick={() => respond("grant")}>
+          <button type="button" className="bg-accent hover:bg-accent/80 rounded-2xl transition-colors duration-150 ease-in-out py-2.5 px-3.5" disabled={busy} onClick={() => respond("grant")}>
             Allow
           </button>
         </div>

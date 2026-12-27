@@ -45,6 +45,7 @@ const toView = (local, server, meta) => ({
   fileMetadata: null,
   downloadStatus: null,
   undecryptable: local.undecryptable,
+  ...(local.replyTo ? { replyTo: local.replyTo } : {}),
   ...meta
 });
 
@@ -250,9 +251,11 @@ export const createMessageManager = ({ crypto, apiFor, topUpKeys = async () => {
     return null;
   };
 
-  const sendPayload = async (session, recipientEclipseId, { type, text }) => {
+  const sendPayload = async (session, recipientEclipseId, { type, text, replyTo }) => {
     const { userId, eclipseId } = context(session.token);
-    const sent = await deliver(session, recipientEclipseId, JSON.stringify({ v: 1, type, text }), (api, envelopes) =>
+    const reply = replyTo ? { replyTo: String(replyTo) } : {};
+    const plaintext = JSON.stringify({ v: 1, type, text, ...reply });
+    const sent = await deliver(session, recipientEclipseId, plaintext, (api, envelopes) =>
       api.sendMessage({ recipientEclipseId, envelopes })
     );
     const record = {
@@ -263,6 +266,7 @@ export const createMessageManager = ({ crypto, apiFor, topUpKeys = async () => {
       timestamp: iso(sent.timestamp),
       messageType: type,
       text,
+      ...reply,
       undecryptable: false,
       isSeen: false,
       seenAt: null,
@@ -321,8 +325,8 @@ export const createMessageManager = ({ crypto, apiFor, topUpKeys = async () => {
     return out;
   };
 
-  const sendText = (session, { recipientEclipseId, text }) =>
-    sendPayload(session, recipientEclipseId, { type: 'text', text });
+  const sendText = (session, { recipientEclipseId, text, replyTo }) =>
+    sendPayload(session, recipientEclipseId, { type: 'text', text, replyTo });
 
   const sendCaptureNotice = (session, { recipientEclipseId }) =>
     sendPayload(session, recipientEclipseId, { type: CAPTURE_NOTICE_TYPE, text: CAPTURE_NOTICE_TEXT });

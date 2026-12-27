@@ -2,27 +2,9 @@
 /* eslint-disable react-hooks/static-components */
 import { memo, useState, useEffect, useRef, useId } from "react";
 import { motion } from "framer-motion";
-import {
-  Check,
-  CheckCheck,
-  Bookmark,
-  BookmarkMinus,
-  Camera,
-  Copy,
-  Download,
-  Clock,
-  CircleAlert,
-  Info,
-  X,
-  Image as ImageIcon,
-  Video,
-  Music,
-  FileText,
-  FileSpreadsheet,
-  Presentation,
-  FileArchive,
-  File as FileIcon,
-  Trash2,
+import {Check,CheckCheck,Bookmark,BookmarkMinus,Camera,Copy,Download,Clock,
+  CircleAlert,Info,X,Image as ImageIcon,Video,Music,FileText,FileSpreadsheet,Presentation,FileArchive,
+  File as FileIcon,Trash2,Reply,
 } from "lucide-react";
 import LazyImageLoader from "../ui/LazyImageLoader";
 import MusicComponent from "./MusicComponent";
@@ -34,6 +16,10 @@ import DeleteMessageDialog from "./DeleteMessageDialog";
 const DELETED_TEXT = "This message was removed from space";
 const LONG_PRESS_MS = 500;
 const LONG_PRESS_SLOP = 10;
+const SWIPE_TRIGGER = 56;
+const SWIPE_LIMIT = 72;
+const SWIPE_IGNORE = 'input, video, [role="slider"]';
+const UNAVAILABLE_TEXT = "Original message unavailable";
 
 const API_BASE =`${import.meta.env.VITE_API_URL || "http://localhost:5001"}/api`;
 
@@ -108,9 +94,9 @@ const ExpiryGlyph = ({ step }) => {
   );
 };
 
-const IconAction = ({ tip, children, ...props }) => (
-  <div className="tooltip tooltip-top" data-tip={tip}>
-    <button type="button" className="btn btn-ghost btn-square btn-sm" aria-label={tip} {...props}>
+const IconAction = ({ tip, wrapperClassName = "", children, ...props }) => (
+  <div className={`tooltip tooltip-top ${wrapperClassName}`} data-tip={tip}>
+    <button type="button" className="p-0.5 mx-1.5 hover:text-accent hover:scale-150 transition-all duration-300 ease-in-out " aria-label={tip} {...props}>
       {children}
     </button>
   </div>
@@ -125,6 +111,10 @@ const MessageBubble = ({
   onPermissionChange,
   onDeleteMessage,
   onReact,
+  onReply,
+  onQuoteClick,
+  replyAuthor,
+  replyText,
   groupPosition = "single",
   peerName,
 }) => {
@@ -141,6 +131,9 @@ const MessageBubble = ({
   const pressTimerRef = useRef(null);
   const pressStartRef = useRef(null);
   const longPressedRef = useRef(false);
+  const swipeRef = useRef(null);
+  const swipeRowRef = useRef(null);
+  const swipeHintRef = useRef(null);
 
   const totalTimeRef = useRef(null);
   const viewerRef = useRef(null);
@@ -274,6 +267,54 @@ const MessageBubble = ({
     e.stopPropagation();
   };
 
+  const moveSwipe = (offset) => {
+    const row = swipeRowRef.current;
+    const hint = swipeHintRef.current;
+    if (!row || !hint) return;
+    row.style.transition = offset ? "none" : "translate 180ms var(--ease-enter)";
+    row.style.translate = offset ? `${offset}px` : "";
+    hint.style.opacity = offset ? String(Math.min(offset / SWIPE_TRIGGER, 1)) : "";
+  };
+
+  const startSwipe = (e) => {
+    swipeRef.current = null;
+    if (!canReply || e.pointerType !== "touch" || !e.isPrimary || e.target.closest(SWIPE_IGNORE)) return;
+    swipeRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY, active: false, offset: 0 };
+  };
+
+  const trackSwipe = (e) => {
+    const swipe = swipeRef.current;
+    if (!swipe || swipe.id !== e.pointerId) return;
+    const dx = e.clientX - swipe.x;
+    const dy = e.clientY - swipe.y;
+
+    if (!swipe.active) {
+      if (dx < -LONG_PRESS_SLOP || (Math.abs(dy) > LONG_PRESS_SLOP && Math.abs(dy) >= Math.abs(dx))) {
+        swipeRef.current = null;
+        return;
+      }
+      if (dx <= LONG_PRESS_SLOP || dx < Math.abs(dy) * 1.5) return;
+      swipe.active = true;
+      longPressedRef.current = true;
+      cancelLongPress();
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    }
+
+    const offset = Math.max(0, Math.min(dx - LONG_PRESS_SLOP, SWIPE_LIMIT));
+    if (offset >= SWIPE_TRIGGER && swipe.offset < SWIPE_TRIGGER) navigator.vibrate?.(10);
+    swipe.offset = offset;
+    moveSwipe(offset);
+  };
+
+  const endSwipe = (e) => {
+    const swipe = swipeRef.current;
+    if (!swipe || swipe.id !== e.pointerId) return;
+    swipeRef.current = null;
+    if (!swipe.active) return;
+    moveSwipe(0);
+    if (e.type === "pointerup" && swipe.offset >= SWIPE_TRIGGER) onReply(message.id);
+  };
+
   const openImageViewer = (e) => {
     e.stopPropagation();
     setImageViewerOpen(true);
@@ -370,7 +411,7 @@ const MessageBubble = ({
   const renderDownloadButton = () => {
     if (downloadStatus === "pending") {
       return (
-        <button type="button" className="btn btn-ghost btn-sm" disabled>
+        <button type="button" className="flex flex-row gap-2 text-fg-muted" disabled>
           <Clock size={16} strokeWidth={1.5} aria-hidden="true" />
           Waiting for permission
         </button>
@@ -385,7 +426,7 @@ const MessageBubble = ({
       );
     }
     return (
-      <button type="button" className="btn btn-ghost btn-sm" onClick={handleDownload}>
+      <button type="button" className="flex flex-row gap-2.5 py-2.5 px-5 rounded-2xl bg-accent hover:bg-accent/80" onClick={handleDownload}>
         <Download size={16} strokeWidth={1.5} aria-hidden="true" />
         Download
       </button>
@@ -393,12 +434,19 @@ const MessageBubble = ({
   };
 
   const handleMenuSelect = (key) => {
-    if (key === "copy") handleCopyClick();
+    if (key === "reply") onReply(message.id);
+    else if (key === "copy") handleCopyClick();
     else if (key === "save") handleSaveClick();
     else setDeleteScope(key === "delete-me" ? "me" : "everyone");
   };
 
+  const canReply =
+    Boolean(onReply) && !message.deletedForEveryone && !message.isOptimistic && !message.undecryptable;
+  const hasTextActions = !isMediaFile && !message.isOptimistic && !message.deletedForEveryone;
+  const showQuote = Boolean(message.replyTo) && !message.deletedForEveryone;
+
   const menuItems = [
+    canReply && { key: "reply", label: "Reply", icon: Reply },
     !isMediaFile && !message.deletedForEveryone && { key: "copy", label: "Copy", icon: Copy },
     !isMediaFile && !message.deletedForEveryone && {
       key: "save",
@@ -410,7 +458,7 @@ const MessageBubble = ({
       label: "Delete for me",
       icon: Trash2,
       destructive: true,
-      divider: !isMediaFile && !message.deletedForEveryone,
+      divider: canReply || (!isMediaFile && !message.deletedForEveryone),
     },
     isFromMe && !isSavedByBoth && !message.deletedForEveryone && {
       key: "delete-everyone",
@@ -465,7 +513,24 @@ const MessageBubble = ({
         }`}
         data-message-id={message.id}
       >
-        <div className={`flex w-full items-center gap-1 ${isFromMe ? "flex-row-reverse" : "flex-row"} ${reactionGroups.length ? "mb-3.5" : ""}`}>
+        <div className="relative w-full">
+          {canReply && (
+            <span
+              ref={swipeHintRef}
+              className="pointer-events-none absolute left-1 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-md bg-selected text-fg-muted opacity-0"
+              aria-hidden="true"
+            >
+              <Reply size={16} strokeWidth={1.5} />
+            </span>
+          )}
+        <div
+          ref={swipeRowRef}
+          className={`flex w-full items-center gap-1 [touch-action:pan-y_pinch-zoom] ${isFromMe ? "flex-row-reverse" : "flex-row"} ${reactionGroups.length ? "mb-3.5" : ""}`}
+          onPointerDown={startSwipe}
+          onPointerMove={trackSwipe}
+          onPointerUp={endSwipe}
+          onPointerCancel={endSwipe}
+        >
           <div
             className={`bubble relative min-w-0 pointer-coarse:select-none [-webkit-touch-callout:none] ${isFromMe ? "bubble-out" : "bubble-in"} ${savedBorderClass}`}
             data-group={groupPosition}
@@ -479,6 +544,23 @@ const MessageBubble = ({
             onPointerCancel={cancelLongPress}
             tabIndex={0}
           >
+            {showQuote &&
+              (replyText ? (
+                <button
+                  type="button"
+                  className="reply-quote block w-full min-w-40 cursor-pointer text-left"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onQuoteClick(message.replyTo);
+                  }}
+                >
+                  <span className="block truncate text-label text-fg">{replyAuthor}</span>
+                  <span className="line-clamp-2">{replyText}</span>
+                </button>
+              ) : (
+                <p className="reply-quote italic">{UNAVAILABLE_TEXT}</p>
+              ))}
+
             {message.deletedForEveryone ? (
               <p className="text-message italic text-fg-muted">{DELETED_TEXT}</p>
             ) : isMediaFile ? (
@@ -570,33 +652,43 @@ const MessageBubble = ({
             </motion.div>
           )}
 
-          {!isMediaFile && !message.isOptimistic && !message.deletedForEveryone && (
+          {(canReply || hasTextActions) && (
             <div
               className={`flex shrink-0 items-center transition-opacity duration-120 focus-within:opacity-100 group-hover:opacity-100 ${
-                showActions ? "opacity-100" : "opacity-0"
-              }`}
+                isFromMe ? "flex-row-reverse" : ""
+              } ${showActions ? "opacity-100" : "opacity-0"}`}
             >
-              <IconAction
-                tip={isSavedByMe ? "Unsave message" : "Save message"}
-                onClick={handleSaveClick}
-                disabled={isActionLoading}
-                aria-busy={isActionLoading}
-              >
-                {isSavedByMe ? (
-                  <BookmarkMinus size={16} strokeWidth={1.5} aria-hidden="true" />
-                ) : (
-                  <Bookmark size={16} strokeWidth={1.5} aria-hidden="true" />
-                )}
-              </IconAction>
-              <IconAction tip={copied ? "Copied" : "Copy message"} onClick={handleCopyClick}>
-                {copied ? (
-                  <Check size={16} strokeWidth={1.5} aria-hidden="true" />
-                ) : (
-                  <Copy size={16} strokeWidth={1.5} aria-hidden="true" />
-                )}
-              </IconAction>
+              {canReply && (
+                <IconAction tip="Reply" wrapperClassName="pointer-coarse:hidden" onClick={() => onReply(message.id)}>
+                  <Reply size={16} strokeWidth={1.5} aria-hidden="true" />
+                </IconAction>
+              )}
+              {hasTextActions && (
+                <>
+                  <IconAction
+                    tip={isSavedByMe ? "Unsave message" : "Save message"}
+                    onClick={handleSaveClick}
+                    disabled={isActionLoading}
+                    aria-busy={isActionLoading}
+                  >
+                    {isSavedByMe ? (
+                      <BookmarkMinus size={16} strokeWidth={1.5} aria-hidden="true" />
+                    ) : (
+                      <Bookmark size={16} strokeWidth={1.5} aria-hidden="true" />
+                    )}
+                  </IconAction>
+                  <IconAction tip={copied ? "Copied" : "Copy message"} onClick={handleCopyClick}>
+                    {copied ? (
+                      <Check size={16} strokeWidth={1.5} aria-hidden="true" />
+                    ) : (
+                      <Copy size={16} strokeWidth={1.5} aria-hidden="true" />
+                    )}
+                  </IconAction>
+                </>
+              )}
             </div>
           )}
+        </div>
         </div>
 
         {isMediaFile && !isFromMe && <div className="mt-1">{renderDownloadButton()}</div>}
@@ -672,21 +764,14 @@ const MessageBubble = ({
           {imageViewerOpen && (
             <div className="modal-box flex max-h-dvh w-auto max-w-[96vw] flex-col items-center gap-3 border border-line bg-elevated! p-4 text-fg shadow-dialog">
               <div className="flex w-full items-center gap-2">
-                <p id={viewerTitleId} className="min-w-0 flex-1 truncate text-label">
+                <p id={viewerTitleId} className="min-w-0 flex-1 truncate text-accent-text text-center">
                   {message.fileMetadata.fileName}
                 </p>
-                {isFromMe ? (
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={handleDownload}>
-                    <Download size={16} strokeWidth={1.5} aria-hidden="true" />
-                    Download
-                  </button>
-                ) : (
-                  renderDownloadButton()
-                )}
+                
                 <form method="dialog">
                   <button
                     type="submit"
-                    className="btn btn-ghost btn-square btn-sm"
+                    className="text-danger hover:text-danger/80 hover:rotate-90 hover:scale-120 transition-all duration-300 ease-in-out"
                     aria-label="Close"
                     autoFocus
                   >
@@ -707,6 +792,15 @@ const MessageBubble = ({
                   {downloadError}
                 </p>
               )}
+              <div className="h-0.5 w-full bg-line" />
+              {isFromMe ? (
+                  <button type="button" className="flex flex-row gap-1  bg-accent py-2.5 px-10 rounded-2xl hover:bg-accent/80 " onClick={handleDownload}>
+                    <Download size={16} strokeWidth={1.5} aria-hidden="true" />
+                    Download
+                  </button>
+                ) : (
+                  renderDownloadButton()
+                )}
             </div>
           )}
           <form method="dialog" className="modal-backdrop">
