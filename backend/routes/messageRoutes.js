@@ -13,13 +13,15 @@ const {sendMessage,
     requestDownloadPermission,
     respondToDownloadRequest,
     downloadFile,
-    deleteMessage
+    deleteMessage,
+    setReaction,
+    removeReaction
 } = require('../controllers/messagecontroller');
 
 router.post('/send', authenticate, requireActiveDevice, sendMessage);
 router.get('/inbox', authenticate, requireActiveDevice, getInbox);
 router.post('/ack', authenticate, requireActiveDevice, ackMessages);
-router.get('/conversation/:eclipseId', authenticate,getConversation);
+router.get('/conversation/:eclipseId', authenticate, requireActiveDevice, getConversation);
 router.get('/conversations', authenticate,getAllConversations);
 router.patch('/save/:messageId', authenticate,saveMessage);
 router.patch('/unsave/:messageId', authenticate,unsaveMessage);
@@ -28,6 +30,8 @@ router.post('/orbits/deny', authenticate,denyOrbit);
 router.post('/download/request/:messageId', authenticate,requestDownloadPermission);
 router.post('/download/respond/:messageId', authenticate,respondToDownloadRequest);
 router.get('/download/:messageId', authenticate,downloadFile);
+router.put('/:messageId/reaction', authenticate, requireActiveDevice, setReaction);
+router.delete('/:messageId/reaction', authenticate, requireActiveDevice, removeReaction);
 router.delete('/:messageId', authenticate, requireActiveDevice, deleteMessage);
 
 module.exports = router;

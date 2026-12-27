@@ -124,6 +124,7 @@ const MessageBubble = ({
   onCopyMessage,
   onPermissionChange,
   onDeleteMessage,
+  onReact,
   groupPosition = "single",
   peerName,
 }) => {
@@ -236,7 +237,7 @@ const MessageBubble = ({
   };
 
   const openMenu = (anchor) => {
-    if (!message.isOptimistic && menuItems.length) setMenuAnchor(anchor);
+    if (!message.isOptimistic && (canReact || menuItems.length)) setMenuAnchor(anchor);
   };
 
   const handleContextMenu = (e) => {
@@ -419,6 +420,15 @@ const MessageBubble = ({
     },
   ].filter(Boolean);
 
+  const canReact = Boolean(onReact) && !message.deletedForEveryone && !message.isOptimistic;
+  const reactions = message.reactions || [];
+  const myReaction = reactions.find((r) => r.isMine)?.emoji;
+  const reactionGroups = [...new Set(reactions.map((r) => r.emoji))].map((emoji) => ({
+    emoji,
+    count: reactions.filter((r) => r.emoji === emoji).length,
+    mine: emoji === myReaction,
+  }));
+
   const showMeta = isEndOfGroup || expiry || savedLabel || message.isOptimistic;
 
   const renderDelivery = () => {
@@ -455,9 +465,9 @@ const MessageBubble = ({
         }`}
         data-message-id={message.id}
       >
-        <div className={`flex w-full items-center gap-1 ${isFromMe ? "flex-row-reverse" : "flex-row"}`}>
+        <div className={`flex w-full items-center gap-1 ${isFromMe ? "flex-row-reverse" : "flex-row"} ${reactionGroups.length ? "mb-3.5" : ""}`}>
           <div
-            className={`bubble min-w-0 pointer-coarse:select-none [-webkit-touch-callout:none] ${isFromMe ? "bubble-out" : "bubble-in"} ${savedBorderClass}`}
+            className={`bubble relative min-w-0 pointer-coarse:select-none [-webkit-touch-callout:none] ${isFromMe ? "bubble-out" : "bubble-in"} ${savedBorderClass}`}
             data-group={groupPosition}
             title={formatTime(message.timestamp)}
             onClick={handleBubbleClick}
@@ -514,6 +524,28 @@ const MessageBubble = ({
               )
             ) : (
               <p className="text-message whitespace-pre-wrap">{message.content}</p>
+            )}
+
+            {reactionGroups.length > 0 && (
+              <div
+                data-reactions
+                className={`absolute -bottom-3.5 z-10 flex h-6 overflow-hidden rounded-md border border-line bg-elevated text-body ${isFromMe ? "right-2" : "left-2"}`}
+                onClick={(e) => e.stopPropagation()}
+              >
+                {reactionGroups.map(({ emoji, count, mine }) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    className={`flex items-center gap-1 px-1.5 leading-none ${mine ? "cursor-pointer bg-accent-soft" : ""}`}
+                    onClick={mine ? () => onReact(message.id, null) : undefined}
+                    disabled={!mine}
+                    aria-label={mine ? `Remove your ${emoji} reaction` : `${peerName || "Your contact"} reacted ${emoji}`}
+                  >
+                    <span aria-hidden="true">{emoji}</span>
+                    {count > 1 && <span className="text-micro text-fg-muted">{count}</span>}
+                  </button>
+                ))}
+              </div>
             )}
           </div>
 
@@ -606,6 +638,8 @@ const MessageBubble = ({
           align={isFromMe ? "end" : "start"}
           items={menuItems}
           onSelect={handleMenuSelect}
+          onReact={canReact ? (emoji) => onReact(message.id, emoji) : undefined}
+          myReaction={myReaction}
           onClose={() => setMenuAnchor(null)}
         />
       )}

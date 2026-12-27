@@ -66,6 +66,20 @@ const messageSchema = new mongoose.Schema({
       respondedAt: Date
     }]
   },
+  // One per user. The emoji is inside the encrypted envelopes.
+  reactions: {
+    type: [new mongoose.Schema({
+      userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+      rev: { type: String, required: true },
+      senderDeviceId: { type: String, required: true },
+      envelopes: [new mongoose.Schema({
+        deviceId: { type: String, required: true },
+        kind: { type: Number, required: true },
+        body: { type: String, required: true }
+      }, { _id: false })]
+    }, { _id: false })],
+    default: undefined
+  },
   isSavedBySender: {
     type: Boolean,
     default: false

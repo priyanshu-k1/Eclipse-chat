@@ -45,6 +45,8 @@ export const e2eeApi = (token) => ({
   getBackup: () => request(token, 'GET', `${E2EE}/backup`),
   putBackup: (body) => request(token, 'PUT', `${E2EE}/backup`, body),
   sendMessage: (body) => request(token, 'POST', `${MESSAGES}/send`, body),
+  setReaction: (id, body) => request(token, 'PUT', `${MESSAGES}/${encodeURIComponent(id)}/reaction`, body),
+  removeReaction: (id) => request(token, 'DELETE', `${MESSAGES}/${encodeURIComponent(id)}/reaction`),
   inbox: () => request(token, 'GET', `${MESSAGES}/inbox`),
   ack: (ids) => request(token, 'POST', `${MESSAGES}/ack`, { ids }),
   conversation: (eclipseId) => request(token, 'GET', `${MESSAGES}/conversation/${encodeURIComponent(eclipseId)}`)

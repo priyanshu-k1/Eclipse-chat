@@ -200,6 +200,7 @@ export const createDeviceCore = ({ vz, store, locks = null }) => {
     const found = await readMessage(userId, id);
     if (found) await store.del(found.key);
     await store.del(indexKey(userId, id));
+    await store.delPrefix(k(userId, `react:${id}:`));
   };
 
   const newMessage = (item, content) => ({
@@ -220,7 +221,37 @@ export const createDeviceCore = ({ vz, store, locks = null }) => {
     onServer: false
   });
 
+  const reactionKey = (userId, messageId, from) => k(userId, `react:${messageId}:${from}`);
+
   return {
+    saveReaction: (userId, { messageId, from, rev, emoji }) =>
+      serial(userId, () => store.put(reactionKey(userId, messageId, from), { rev, emoji })),
+
+    // Each envelope can be decrypted only once, so the result is cached by revision.
+    openReaction: (userId, item) =>
+      serial(userId, async () => {
+        const key = reactionKey(userId, item.messageId, item.from);
+        const cached = await store.get(key);
+        if (cached?.rev === item.rev) return { hit: true, emoji: cached.emoji, consumed: false };
+        if (!item.body || item.untrusted) return { hit: false, emoji: null, consumed: false };
+
+        let emoji = null;
+        let consumed = false;
+        try {
+          const result = await decryptEnvelope(userId, item);
+          consumed = result.consumed;
+          const payload = JSON.parse(result.plaintext);
+          // The target id is encrypted too, so a reaction can't be moved to another message.
+          if (payload.type === 'reaction' && payload.targetId === item.messageId) {
+            emoji = String(payload.emoji ?? '').slice(0, 16) || null;
+          }
+        } catch {
+          emoji = null;
+        }
+        await store.put(key, { rev: item.rev, emoji });
+        return { hit: true, emoji, consumed };
+      }),
+
     getLocal: (userId) =>
       serial(userId, async () => {
         const device = await store.get(k(userId, 'device'));

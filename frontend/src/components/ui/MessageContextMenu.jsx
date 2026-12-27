@@ -1,9 +1,12 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Plus } from "lucide-react";
 import { createPortal } from "react-dom";
 import ProtectedContent from "./ProtectedContent";
+import EmojiTray from "./EmojiTray";
 
 const EDGE = 12;
 const GAP = 8;
+const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢"];
 
 const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
 
@@ -13,7 +16,9 @@ const findScrollArea = (element) => {
   return node;
 };
 
-const MessageContextMenu = ({ anchor, align, items, onSelect, onClose }) => {
+const MessageContextMenu = ({ anchor, align, items, onSelect, onClose, onReact, myReaction }) => {
+  const [picking, setPicking] = useState(false);
+  const pickingRef = useRef(false);
   const backdropRef = useRef(null);
   const previewRef = useRef(null);
   const menuRef = useRef(null);
@@ -21,6 +26,7 @@ const MessageContextMenu = ({ anchor, align, items, onSelect, onClose }) => {
 
   useEffect(() => {
     onCloseRef.current = onClose;
+    pickingRef.current = picking;
   });
 
   useLayoutEffect(() => {
@@ -75,8 +81,13 @@ const MessageContextMenu = ({ anchor, align, items, onSelect, onClose }) => {
   useEffect(() => {
     const previousFocus = document.activeElement;
     const close = () => onCloseRef.current();
+    // The emoji tray scrolls, and its search opens the keyboard, so neither should close it.
+    const dismiss = () => {
+      if (!pickingRef.current) close();
+    };
 
     const handleKeyDown = (e) => {
+      if (pickingRef.current && e.key !== "Escape") return;
       if (e.key === "Escape" || e.key === "Tab") {
         e.preventDefault();
         e.stopPropagation();
@@ -84,25 +95,30 @@ const MessageContextMenu = ({ anchor, align, items, onSelect, onClose }) => {
         previousFocus?.focus?.({ preventScroll: true });
         return;
       }
-      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
       e.preventDefault();
       const options = [...menuRef.current.querySelectorAll('[role="menuitem"]')];
-      const step = e.key === "ArrowDown" ? 1 : -1;
+      const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : -1;
       const next = (options.indexOf(document.activeElement) + step + options.length) % options.length;
       options[next].focus();
     };
 
     window.addEventListener("keydown", handleKeyDown, true);
-    window.addEventListener("wheel", close, { passive: true });
-    window.addEventListener("resize", close);
+    window.addEventListener("wheel", dismiss, { passive: true });
+    window.addEventListener("resize", dismiss);
     window.addEventListener("blur", close);
     return () => {
       window.removeEventListener("keydown", handleKeyDown, true);
-      window.removeEventListener("wheel", close);
-      window.removeEventListener("resize", close);
+      window.removeEventListener("wheel", dismiss);
+      window.removeEventListener("resize", dismiss);
       window.removeEventListener("blur", close);
     };
   }, []);
+
+  const react = (emoji) => {
+    onClose();
+    onReact(emoji === myReaction ? null : emoji);
+  };
 
   return createPortal(
     <div
@@ -131,9 +147,38 @@ const MessageContextMenu = ({ anchor, align, items, onSelect, onClose }) => {
         ref={menuRef}
         role="menu"
         aria-label="Message actions"
-        className="menu anim-menu fixed flex-col flex-nowrap"
+        className={`anim-menu fixed flex-col gap-2 ${align === "end" ? "items-end" : "items-start"} ${picking ? "hidden" : "flex"}`}
         onClick={(e) => e.stopPropagation()}
       >
+        {onReact && (
+          <div role="group" aria-label="React" className="flex gap-1 rounded-lg border border-line bg-elevated p-1 shadow-menu">
+            {QUICK_REACTIONS.map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                role="menuitem"
+                tabIndex={-1}
+                aria-label={emoji === myReaction ? `Remove ${emoji} reaction` : `React with ${emoji}`}
+                className={`grid size-11 cursor-pointer place-items-center rounded-md text-2xl leading-none hover:bg-selected focus-visible:bg-selected ${emoji === myReaction ? "bg-accent-soft" : ""}`}
+                onClick={() => react(emoji)}
+              >
+                {emoji}
+              </button>
+            ))}
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              aria-label="More emoji"
+              className="grid size-11 cursor-pointer place-items-center rounded-md text-fg-muted hover:bg-selected focus-visible:bg-selected"
+              onClick={() => setPicking(true)}
+            >
+              <Plus size={20} strokeWidth={1.5} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+        {items.length > 0 && (
+        <div role="none" className="menu flex-col flex-nowrap">
         {items.map(({ key, label, icon: Icon, destructive, divider }) => (
           <div key={key} role="none" className="w-full">
             {divider && <div className="menu-divider" role="separator" />}
@@ -153,7 +198,17 @@ const MessageContextMenu = ({ anchor, align, items, onSelect, onClose }) => {
             </button>
           </div>
         ))}
+        </div>
+        )}
       </div>
+      {picking && (
+        <div className="fixed inset-x-0 bottom-[env(safe-area-inset-bottom,0px)] mx-auto w-88 max-w-[calc(100vw-2rem)]">
+          <div className="relative" onClick={(e) => e.stopPropagation()}>
+            {/* Outside taps are handled by the overlay, so only Escape closes from here. */}
+            <EmojiTray onSelect={react} onClose={(fromEscape) => fromEscape && onClose()} />
+          </div>
+        </div>
+      )}
     </div>,
     document.body
   );

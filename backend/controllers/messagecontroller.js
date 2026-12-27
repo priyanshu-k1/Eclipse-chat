@@ -1,3 +1,4 @@
+const { randomUUID } = require('crypto');
 const Message = require('../models/messageModel');
 const Orbit = require('../models/orbitModel');
 const Device = require('../models/deviceModel');
@@ -271,7 +272,16 @@ const getConversation = async (req, res) => {
             isSavedBySender: message.isSavedBySender,
             isSavedByReceiver: message.isSavedByReceiver,
             isSeen: message.isSeen || false,
-            seenAt: message.seenAt || null
+            seenAt: message.seenAt || null,
+            reactions: (message.reactions || []).map((reaction) => {
+                const envelope = reaction.envelopes.find((e) => e.deviceId === req.device.deviceId);
+                return {
+                    eclipseId: String(reaction.userId) === req.user.id ? req.user.eclipseId : otherUser.eclipseId,
+                    rev: reaction.rev,
+                    senderDeviceId: reaction.senderDeviceId,
+                    envelope: envelope ? { kind: envelope.kind, body: envelope.body } : null
+                };
+            })
         })));
 
         res.json({
@@ -292,7 +302,7 @@ const getAllConversations = async (req, res) => {
     try {
         const conversations = await Message.aggregate([
             { $match: { $or: [{ sender: req.user._id }, { receiver: req.user._id }], deletedFor: { $ne: req.user._id } } },
-            { $project: { envelopes: 0 } },
+            { $project: { envelopes: 0, reactions: 0 } },
             { $sort: { createdAt: -1 } },
             {
                 $group: {
@@ -643,7 +653,7 @@ const deleteMessage = async (req, res) => {
                             isSavedBySender: false,
                             isSavedByReceiver: false
                         },
-                        $unset: { content: 1, iv: 1, authTag: 1, envelopes: 1, fileMetadata: 1 }
+                        $unset: { content: 1, iv: 1, authTag: 1, envelopes: 1, fileMetadata: 1, reactions: 1 }
                     }
                 );
                 await removeStoredFile(message._id, storagePath, senderEclipseId);
@@ -684,7 +694,96 @@ const deleteMessage = async (req, res) => {
     }
 };
 
+const findReactable = async (req) => {
+    const { messageId } = req.params;
+    if (!OBJECT_ID.test(messageId)) return null;
+    const message = await Message.findById(messageId)
+        .populate('sender', 'eclipseId')
+        .populate('receiver', 'eclipseId');
+    if (!message?.sender || !message.receiver || message.deletedAt || isHiddenFrom(message, req.user.id)) return null;
+
+    const isSender = String(message.sender._id) === req.user.id;
+    if (!isSender && String(message.receiver._id) !== req.user.id) return null;
+    return { message, peer: isSender ? message.receiver : message.sender };
+};
+
+const notifyReaction = (req, { message }) => {
+    const io = req.app.get('io');
+    if (!io) return;
+    io.to([`user_${message.sender.eclipseId}`, `user_${message.receiver.eclipseId}`])
+        .emit('message_reaction', { messageId: message._id });
+};
+
+const setReaction = async (req, res) => {
+    try {
+        const { envelopes } = req.body;
+        if (!validateEnvelopes(envelopes)) {
+            return fail(res, 400, 'validation_error', 'Encrypted envelopes are required');
+        }
+        const found = await findReactable(req);
+        if (!found) return fail(res, 404, 'message_not_found', 'Message not found');
+
+        const [theirDevices, myDevices] = await Promise.all([
+            activeDeviceIds(found.peer._id),
+            activeDeviceIds(req.user._id)
+        ]);
+        const expected = [...new Set([...theirDevices, ...myDevices.filter((id) => id !== req.device.deviceId)])];
+        const diff = compareDevices(expected, envelopes);
+        if (!sameDevices(diff)) {
+            return fail(res, 409, 'device_list_changed', 'The device list changed. Refresh and try again.');
+        }
+
+        const reaction = {
+            userId: req.user._id,
+            rev: randomUUID(),
+            senderDeviceId: req.device.deviceId,
+            envelopes: envelopes.map(({ deviceId, kind, body }) => ({ deviceId, kind, body }))
+        };
+        // timestamps: false keeps updatedAt, which is used as "savedAt".
+        const options = { timestamps: false };
+        const base = { _id: found.message._id, deletedAt: null };
+        const replaced = await Message.updateOne(
+            { ...base, 'reactions.userId': req.user._id },
+            { $set: { 'reactions.$': reaction } },
+            options
+        );
+        if (!replaced.matchedCount) {
+            await Message.updateOne(
+                { ...base, 'reactions.userId': { $ne: req.user._id } },
+                { $push: { reactions: reaction } },
+                options
+            );
+        }
+
+        notifyReaction(req, found);
+        res.json({ type: 'success', rev: reaction.rev });
+    } catch (error) {
+        console.error('Error setting reaction:', error);
+        fail(res, 500, 'error', 'Failed to react to message', error);
+    }
+};
+
+const removeReaction = async (req, res) => {
+    try {
+        const found = await findReactable(req);
+        if (!found) return fail(res, 404, 'message_not_found', 'Message not found');
+
+        await Message.updateOne(
+            { _id: found.message._id },
+            { $pull: { reactions: { userId: req.user._id } } },
+            { timestamps: false }
+        );
+        notifyReaction(req, found);
+        res.json({ type: 'success' });
+    } catch (error) {
+        console.error('Error removing reaction:', error);
+        fail(res, 500, 'error', 'Failed to remove reaction', error);
+    }
+};
+
 module.exports = {
+    setReaction,
+    removeReaction,
     deleteMessage,
     sendMessage,
     getInbox,

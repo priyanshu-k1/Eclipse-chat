@@ -403,6 +403,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
                     downloadStatus: null,
                     isSavedBySender: false,
                     isSavedByReceiver: false,
+                    reactions: [],
                   }
                 : msg
             )
@@ -433,6 +434,29 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
       }
     },
     [applyDeletion, fetchConversation]
+  );
+
+  const handleReact = useCallback(
+    async (messageId, emoji) => {
+      const recipientEclipseId = selectedUserRef.current?.eclipseId;
+      // Show the change right away; the refetch below corrects it if the request fails.
+      setMessages((prev) =>
+        prev.map((msg) => {
+          if (msg.id !== messageId) return msg;
+          const others = (msg.reactions || []).filter((r) => !r.isMine);
+          const mine = emoji ? [{ eclipseId: currentId, emoji, isMine: true }] : [];
+          return { ...msg, reactions: [...others, ...mine] };
+        })
+      );
+      try {
+        await messageManager.setReaction(session, { messageId, recipientEclipseId, emoji });
+      } catch (error) {
+        console.error('Error reacting to message:', error);
+        showNotification("Couldn't react", error.message || 'Try again.', 'error');
+      }
+      fetchConversation({ silent: true });
+    },
+    [session, currentId, fetchConversation, showNotification]
   );
 
   useEffect(() => {
@@ -691,7 +715,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
     s.on('message_deleted', ({ messageId, scope }) => {
       if (messageId) handlersRef.current.applyDeletion(messageId, scope);
     });
-    [...LEGACY_MESSAGE_EVENTS, ...PERMISSION_EVENTS].forEach((event) => s.on(event, refetch));
+    [...LEGACY_MESSAGE_EVENTS, ...PERMISSION_EVENTS, 'message_reaction'].forEach((event) => s.on(event, refetch));
 
     const pingInterval = setInterval(() => s.emit('ping'), 30000);
 
@@ -1228,6 +1252,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
                     onSaveMessage={handleSaveMessage}
                     onPermissionChange={handlePermissionChange}
                     onDeleteMessage={handleDeleteMessage}
+                    onReact={handleReact}
                     groupPosition={groupPosition}
                     peerName={selectedUser.displayName}
                   />

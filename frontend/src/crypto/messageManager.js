@@ -218,9 +218,9 @@ export const createMessageManager = ({ crypto, apiFor, topUpKeys = async () => {
     return error;
   };
 
-  const sendPayload = async (session, recipientEclipseId, { type, text }) => {
+  // Encrypts for every device, posts, and retries if the device list changed.
+  const deliver = async (session, recipientEclipseId, plaintext, post) => {
     const { userId, eclipseId, api } = context(session.token);
-    const plaintext = JSON.stringify({ v: 1, type, text });
     const scoped = { ...session, userId };
 
     let rejected;
@@ -235,26 +235,7 @@ export const createMessageManager = ({ crypto, apiFor, topUpKeys = async () => {
       }
 
       try {
-        const sent = await api.sendMessage({ recipientEclipseId, envelopes });
-        const timestamp = iso(sent.timestamp);
-        const record = {
-          id: String(sent.messageId),
-          peerEclipseId: recipientEclipseId,
-          senderEclipseId: eclipseId,
-          receiverEclipseId: recipientEclipseId,
-          timestamp,
-          messageType: type,
-          text,
-          undecryptable: false,
-          isSeen: false,
-          seenAt: null,
-          expiresAt: sent.expiresAt ? iso(sent.expiresAt) : null,
-          isSavedBySender: false,
-          isSavedByReceiver: false,
-          onServer: false
-        };
-        await crypto.putMessage(userId, record);
-        return record;
+        return await post(api, envelopes);
       } catch (error) {
         const stale = error instanceof ApiError && error.type === 'device_list_changed';
         if (stale && attempt === 2 && rejected?.length) {
@@ -267,6 +248,77 @@ export const createMessageManager = ({ crypto, apiFor, topUpKeys = async () => {
       }
     }
     return null;
+  };
+
+  const sendPayload = async (session, recipientEclipseId, { type, text }) => {
+    const { userId, eclipseId } = context(session.token);
+    const sent = await deliver(session, recipientEclipseId, JSON.stringify({ v: 1, type, text }), (api, envelopes) =>
+      api.sendMessage({ recipientEclipseId, envelopes })
+    );
+    const record = {
+      id: String(sent.messageId),
+      peerEclipseId: recipientEclipseId,
+      senderEclipseId: eclipseId,
+      receiverEclipseId: recipientEclipseId,
+      timestamp: iso(sent.timestamp),
+      messageType: type,
+      text,
+      undecryptable: false,
+      isSeen: false,
+      seenAt: null,
+      expiresAt: sent.expiresAt ? iso(sent.expiresAt) : null,
+      isSavedBySender: false,
+      isSavedByReceiver: false,
+      onServer: false
+    };
+    await crypto.putMessage(userId, record);
+    return record;
+  };
+
+  const setReaction = async (session, { messageId, recipientEclipseId, emoji }) => {
+    const { userId, eclipseId, api } = context(session.token);
+    const targetId = String(messageId);
+    if (!emoji) {
+      await api.removeReaction(targetId);
+      return;
+    }
+    const plaintext = JSON.stringify({ v: 1, type: 'reaction', targetId, emoji });
+    const { rev } = await deliver(session, recipientEclipseId, plaintext, (client, envelopes) =>
+      client.setReaction(targetId, { envelopes })
+    );
+    await crypto.saveReaction(userId, { messageId: targetId, from: eclipseId, rev, emoji });
+  };
+
+  const readReactions = async (token, message) => {
+    const { userId, eclipseId, api } = context(token);
+    const messageId = String(message.id);
+    const out = [];
+    let consumed = false;
+
+    for (const r of message.reactions || []) {
+      try {
+        const lookup = { messageId, from: r.eclipseId, rev: r.rev };
+        let result = await crypto.openReaction(userId, lookup);
+        if (!result.hit && r.envelope) {
+          const verdict = await screen(userId, eclipseId, api, {
+            ...lookup,
+            senderEclipseId: r.eclipseId,
+            senderDeviceId: r.senderDeviceId,
+            kind: r.envelope.kind,
+            body: r.envelope.body
+          });
+          if (verdict.action === 'defer') continue;
+          result = await crypto.openReaction(userId, verdict.item);
+          consumed = consumed || result.consumed;
+        }
+        if (result.emoji) out.push({ eclipseId: r.eclipseId, emoji: result.emoji, isMine: r.eclipseId === eclipseId });
+      } catch (error) {
+        console.warn('Could not read a reaction:', error);
+      }
+    }
+
+    await refillAfter(token, consumed);
+    return out;
   };
 
   const sendText = (session, { recipientEclipseId, text }) =>
@@ -296,18 +348,18 @@ export const createMessageManager = ({ crypto, apiFor, topUpKeys = async () => {
       if (s.deletedForEveryone) {
         const id = String(s.id);
         if (localById.has(id)) drop.push(id);
-        view.push({ ...s, content: '', fileMetadata: null, downloadStatus: null });
+        view.push({ ...s, content: '', fileMetadata: null, downloadStatus: null, reactions: [] });
         continue;
       }
       if (!s.e2ee) {
-        view.push(s);
+        view.push({ ...s, reactions: await readReactions(session.token, s) });
         continue;
       }
       const l = localById.get(String(s.id));
       if (!l) continue;
       const meta = metaFrom(s);
       patches.push({ id: l.id, patch: { ...meta, onServer: true } });
-      view.push(toView(l, s, meta));
+      view.push({ ...toView(l, s, meta), reactions: await readReactions(session.token, s) });
     }
 
     for (const l of local) {
@@ -350,5 +402,5 @@ export const createMessageManager = ({ crypto, apiFor, topUpKeys = async () => {
     return crypto.purgeExpired(userId, new Date().toISOString());
   };
 
-  return { syncInbox, ingest, sendText, sendCaptureNotice, loadConversation, previews, applyMeta, deleteLocal, purgeExpired };
+  return { syncInbox, ingest, sendText, setReaction, sendCaptureNotice, loadConversation, previews, applyMeta, deleteLocal, purgeExpired };
 };
