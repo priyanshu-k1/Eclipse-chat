@@ -253,6 +253,8 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
   const [shortcode, setShortcode] = useState(null);
   const [activeSuggestion, setActiveSuggestion] = useState(0);
 
+  const rootRef = useRef(null);
+  const deliveredRef = useRef(new Set());
   const messagesContainerRef = useRef(null);
   const caretRef = useRef(null);
   const textareaRef = useRef(null);
@@ -292,6 +294,40 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
     textareaRef.current?.setSelectionRange(caretRef.current, caretRef.current);
     caretRef.current = null;
   }, [message]);
+
+  useLayoutEffect(() => {
+    const viewport = window.visualViewport;
+    const root = rootRef.current;
+    if (!selectedId || !viewport || !root) return undefined;
+    const mobile = window.matchMedia(MOBILE_QUERY);
+
+    const reset = () => {
+      root.style.top = '';
+      root.style.height = '';
+    };
+
+    const sync = () => {
+      if (!mobile.matches || viewport.scale > 1.01) {
+        reset();
+        return;
+      }
+      root.style.top = `${viewport.offsetTop}px`;
+      root.style.height = `${viewport.height}px`;
+      const thread = messagesContainerRef.current;
+      if (thread && stickToBottomRef.current) thread.scrollTop = thread.scrollHeight;
+    };
+
+    sync();
+    viewport.addEventListener('resize', sync);
+    viewport.addEventListener('scroll', sync);
+    mobile.addEventListener('change', sync);
+    return () => {
+      viewport.removeEventListener('resize', sync);
+      viewport.removeEventListener('scroll', sync);
+      mobile.removeEventListener('change', sync);
+      reset();
+    };
+  }, [selectedId]);
 
   const closeEmojiTray = useCallback((restoreFocus) => {
     setEmojiOpen(false);
@@ -364,7 +400,13 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
         const loaded = await messageManager.loadConversation(session, eclipseId);
         if (controller.signal.aborted) return;
         const valid = loaded.filter((msg) => !isMessageExpired(msg));
-        setMessages((prev) => mergeMessages(prev, valid));
+        setMessages((prev) => {
+          const delivered = deliveredRef.current;
+          const current = prev.some((msg) => delivered.has(msg.id))
+            ? prev.filter((msg) => !delivered.has(msg.id))
+            : prev;
+          return mergeMessages(current, valid);
+        });
         valid.forEach((msg) => {
           if (msg.expiresAt) setupMessageExpirationTimeout(msg);
         });
@@ -955,7 +997,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
         recipientEclipseId: selectedUser.eclipseId,
         text: messageToSend,
       });
-      setMessages((prev) => prev.filter((msg) => msg.id !== optimisticMessage.id));
+      deliveredRef.current.add(optimisticMessage.id);
       fetchConversation({ silent: true });
       if (onMessageSent) onMessageSent();
     } catch (error) {
@@ -976,7 +1018,9 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
       }
     } finally {
       setIsSending(false);
-      requestAnimationFrame(() => textareaRef.current?.focus());
+      if (window.matchMedia('(pointer: fine)').matches) {
+        requestAnimationFrame(() => textareaRef.current?.focus({ preventScroll: true }));
+      }
     }
   };
 
@@ -1146,13 +1190,14 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
 
   return (
     <div
+      ref={rootRef}
       className="relative isolate flex h-full min-h-0 min-w-0 flex-1 flex-col bg-bg text-fg max-md:fixed max-md:inset-x-0 max-md:top-0 max-md:z-10 max-md:h-dvh"
       onContextMenu={(e) => {
         e.preventDefault();
       }}
     >
       <Wallpaper />
-      <div className="chat-header">
+      <div className="chat-header shrink-0">
         <button
           type="button"
           className="shrink-0 cursor-pointer rounded-full"
@@ -1225,7 +1270,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
       )}
 
       <div
-        className="thread-scroll min-h-0 flex-1"
+        className="thread-scroll relative min-h-0 flex-1 overscroll-contain"
         ref={messagesContainerRef}
         onScroll={handleMessagesScroll}
         aria-busy={isLoading}
@@ -1317,7 +1362,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
           )}
 
           <form onSubmit={handleSendMessage} className="composer">
-            <div className="tooltip tooltip-top" data-tip="Attach file">
+            <div className="pointer-fine:tooltip pointer-fine:tooltip-top" data-tip="Attach file">
               <button
                 className="btn btn-ghost btn-square btn-sm"
                 type="button"
@@ -1342,7 +1387,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
               className="textarea textarea-ghost composer-field text-message h-9 min-h-9 flex-1 rounded-md px-2 py-1.5 leading-6 focus:outline-none focus:bg-transparent"
               rows="1"
             />
-            <div className="tooltip tooltip-top" data-tip="Emoji">
+            <div className="pointer-fine:tooltip pointer-fine:tooltip-top" data-tip="Emoji">
               <button
                 type="button"
                 data-emoji-toggle
@@ -1358,9 +1403,10 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
                 <Smile size={18} strokeWidth={1.5} aria-hidden="true" />
               </button>
             </div>
-            <div className="tooltip tooltip-top" data-tip="Send message">
+            <div className="pointer-fine:tooltip pointer-fine:tooltip-top" data-tip="Send message">
               <button
                 type="submit"
+                onMouseDown={(e) => e.preventDefault()}
                 className={`btn  btn-sm ${canSend ? 'btn-primary' : 'btn-ghost text-fg-subtle'}`}
                 aria-label="Send message">
                 <Send size={18} strokeWidth={1.5} aria-hidden="true" />
