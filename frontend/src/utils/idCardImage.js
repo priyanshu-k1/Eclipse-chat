@@ -51,7 +51,6 @@ export const readTheme = (element) => {
     highlight: read("--highlight"),
     sans: read("--font-sans") || "sans-serif",
     mono: read("--font-mono") || "monospace",
-    strength: read("color-scheme") === "dark" ? 0.4 : 0.5,
   };
 };
 
@@ -144,7 +143,7 @@ const photo = (ctx, theme, data, avatar, cx, cy, r) => {
   ctx.restore();
 };
 
-const qrBlock = (ctx, theme, qr, cx, y) => {
+const qrBlock = (ctx, theme, qr, logoImage, cx, y) => {
   if (!qr) return;
   const box = 180;
   const half = box / 2;
@@ -152,6 +151,10 @@ const qrBlock = (ctx, theme, qr, cx, y) => {
   ctx.fillStyle = "#fffcf8";
   ctx.fill();
   ctx.drawImage(qr, cx - half + 11, y + 11, box - 22, box - 22);
+  roundRect(ctx, cx - 20, y + half - 20, 40, 40, 10);
+  ctx.fillStyle = "#fffcf8";
+  ctx.fill();
+  contain(ctx, logoImage, cx - 16, y + half - 16, 32);
   ctx.strokeStyle = theme.accent;
   ctx.lineWidth = 2;
   [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([dx, dy]) => {
@@ -191,7 +194,7 @@ const front = (ctx, wide, theme, data, images, qr) => {
     field(ctx, theme, "Name", data.name, 208, 126, { size: 30, weight: 600, family: sans, color: theme.text, maxWidth: 202 });
     field(ctx, theme, "Eclipse ID", `@${id}`, 208, 192, { size: 21, weight: 500, family: mono, color: theme.accentText, maxWidth: 202 });
     field(ctx, theme, data.joined ? "Member since" : "Find me on", data.joined || host, 208, 248, { size: data.joined ? 18 : 15, weight: 600, family: sans, color: theme.text, maxWidth: 202 });
-    qrBlock(ctx, theme, qr, 520, 90);
+    qrBlock(ctx, theme, qr, images.logo, 520, 90);
     moonPhases(ctx, theme, 320, 354);
     sparkle(ctx, 420, 54, 9, theme.accent);
     sparkle(ctx, 398, 80, 5, theme.highlight);
@@ -212,12 +215,29 @@ const front = (ctx, wide, theme, data, images, qr) => {
       text(ctx, `@${id}`, 200, 326, { ...idStyle, size: 20, maxWidth: 320 });
       text(ctx, host, 200, 352, { size: 13, family: sans, color: theme.muted, align: "center", maxWidth: 344 });
     }
-    qrBlock(ctx, theme, qr, 200, 382);
+    qrBlock(ctx, theme, qr, images.logo, 200, 382);
     sparkle(ctx, 46, 118, 8, theme.accent);
     sparkle(ctx, 352, 210, 5, theme.highlight);
     sparkle(ctx, 52, 470, 7, theme.highlight);
     sparkle(ctx, 350, 520, 11, theme.accent);
   }
+};
+
+const HEART = "M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z";
+
+const madeWith = (ctx, theme, cx, y) => {
+  const label = "Made with";
+  const size = 16;
+  const gap = 6;
+  ctx.font = `400 14px ${theme.sans}`;
+  const x = cx - (ctx.measureText(label).width + gap + size) / 2;
+  text(ctx, label, x, y, { size: 14, family: theme.sans, color: theme.muted });
+  ctx.save();
+  ctx.translate(x + ctx.measureText(label).width + gap, y - size / 2);
+  ctx.scale(size / 24, size / 24);
+  ctx.fillStyle = "#e5484d";
+  ctx.fill(new Path2D(HEART));
+  ctx.restore();
 };
 
 const back = (ctx, wide, theme, images) => {
@@ -227,8 +247,9 @@ const back = (ctx, wide, theme, images) => {
   slot(ctx, theme, w);
   contain(ctx, images.logo, cx - 78, cy - 78, 156);
   text(ctx, "Eclipse", cx, cy + (wide ? 118 : 140), { size: 38, weight: 600, family: theme.sans, color: theme.text, align: "center" });
-  moonPhases(ctx, theme, cx, h - 72);
-  text(ctx, "Made with love in Hyderabad, India", cx, h - 36, { size: 14, family: theme.sans, color: theme.muted, align: "center" });
+  moonPhases(ctx, theme, cx, h - 84);
+  madeWith(ctx, theme, cx, h - 52);
+  text(ctx, "in Hyderabad, India", cx, h - 30, { size: 14, family: theme.sans, color: theme.muted, align: "center" });
   [[0.1, 0.18, 9], [0.86, 0.14, 13], [0.16, 0.7, 6], [0.9, 0.62, 7], [0.76, 0.34, 4], [0.22, 0.4, 4]].forEach(([x, y, r]) =>
     sparkle(ctx, w * x, h * y, r, theme.accent)
   );
@@ -239,49 +260,85 @@ export const drawFace = (ctx, side, { wide, theme, data, images, qr }) => {
   else back(ctx, wide, theme, images);
 };
 
-const background = (ctx, theme, w, h) => {
-  const size = Math.min(Math.max(w * 0.55, 224), 416);
-  const r = size / 2;
-  const cx = w / 2;
-  const cy = h * 0.34;
+const background = (ctx, theme, nebula, w, h) => {
   ctx.fillStyle = theme.bg;
   ctx.fillRect(0, 0, w, h);
 
-  const corona = ctx.createRadialGradient(cx, cy, r * 0.96, cx, cy, r * 1.6);
-  corona.addColorStop(0, theme.accent);
-  corona.addColorStop(1, `${theme.accent}00`);
-  ctx.globalAlpha = theme.strength;
-  circle(ctx, cx, cy, r * 1.6, corona);
-  ctx.globalAlpha = Math.min(1, theme.strength * 1.6);
-  circle(ctx, cx, cy, r, theme.highlight);
-  ctx.globalAlpha = 1;
-  circle(ctx, cx + size * 0.012, cy - size * 0.01, r * 0.984, theme.bg);
+  const boxW = nebula.offsetWidth;
+  const boxH = nebula.offsetHeight;
+  const buffer = document.createElement("canvas");
+  buffer.width = ctx.canvas.width;
+  buffer.height = ctx.canvas.height;
+  const layerCtx = buffer.getContext("2d");
+
+  nebula.querySelectorAll(".nebula-layer").forEach((layer) => {
+    const { opacity, transform } = getComputedStyle(layer);
+    const layerW = layer.offsetWidth;
+    const layerH = layer.offsetHeight;
+    const scale = Math.max(layerW, layerH) / 1000;
+
+    layerCtx.setTransform(1, 0, 0, 1, 0, 0);
+    layerCtx.clearRect(0, 0, buffer.width, buffer.height);
+    layerCtx.setTransform(ctx.getTransform());
+    layerCtx.scale(w / boxW, h / boxH);
+    layerCtx.translate(layer.offsetLeft + layerW / 2, layer.offsetTop + layerH / 2);
+    if (transform !== "none") {
+      const m = new DOMMatrix(transform);
+      layerCtx.transform(m.a, m.b, m.c, m.d, m.e, m.f);
+    }
+    layerCtx.scale(scale, scale);
+    layerCtx.translate(-500, -500);
+
+    const stops = Array.from(layer.querySelectorAll("stop"), (stop) => {
+      const { stopColor, stopOpacity } = getComputedStyle(stop);
+      return [stop.offset.baseVal, stopColor.replace("rgb(", "rgba(").replace(")", `, ${stopOpacity})`)];
+    });
+
+    layer.querySelectorAll("ellipse").forEach((ellipse) => {
+      const [cx, cy, rx, ry] = ["cx", "cy", "rx", "ry"].map((name) => ellipse[name].baseVal.value);
+      const rotation = ellipse.transform.baseVal.consolidate()?.matrix;
+      layerCtx.save();
+      if (rotation) layerCtx.transform(rotation.a, rotation.b, rotation.c, rotation.d, rotation.e, rotation.f);
+      layerCtx.translate(cx, cy);
+      layerCtx.scale(rx, ry);
+      const gradient = layerCtx.createRadialGradient(0, 0, 0, 0, 0, 1);
+      stops.forEach(([offset, color]) => gradient.addColorStop(offset, color));
+      layerCtx.globalAlpha = Number(ellipse.getAttribute("opacity") ?? 1);
+      circle(layerCtx, 0, 0, 1, gradient);
+      layerCtx.restore();
+    });
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = Number(opacity);
+    ctx.drawImage(buffer, 0, 0);
+    ctx.restore();
+  });
 };
 
 export const createIdCardImage = async ({ data, qr, wide, element }) => {
   const theme = readTheme(element);
   const images = await loadCardAssets(data.avatar, theme);
   const { w, h } = cardSize(wide);
-  const gap = 24;
   const scale = 2;
   const canvas = document.createElement("canvas");
-  canvas.width = (w + gap * 2) * scale;
-  canvas.height = (h + gap * 2) * scale;
+  canvas.width = w * scale;
+  canvas.height = h * scale;
   const ctx = canvas.getContext("2d");
   ctx.scale(scale, scale);
-  ctx.fillStyle = theme.elevated;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const nebula = element.querySelector(".idc-face .nebula");
+  const px = w / nebula.offsetWidth;
+  const radius = 20 * px;
 
-  ctx.translate(gap, gap);
   ctx.save();
-  roundRect(ctx, 0, 0, w, h, 24);
+  roundRect(ctx, 0, 0, w, h, radius);
   ctx.clip();
-  background(ctx, theme, w, h);
+  background(ctx, theme, nebula, w, h);
   drawFace(ctx, "front", { wide, theme, data, images, qr });
   ctx.restore();
-  roundRect(ctx, 0.75, 0.75, w - 1.5, h - 1.5, 23);
+  roundRect(ctx, px / 2, px / 2, w - px, h - px, radius - px / 2);
   ctx.strokeStyle = theme.line;
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = px;
   ctx.stroke();
 
   return new Promise((resolve, reject) => {
