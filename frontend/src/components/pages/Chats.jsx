@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "framer-motion";
-import { MailOpen, MessageSquare, UserMinus, UserPlus } from "lucide-react";
+import { FileText, Image as ImageIcon, MailOpen, MessageSquare, Music, UserMinus, UserPlus, Video } from "lucide-react";
 import UserMenuModal from "../ui/UserMenuModal";
 import UserSearch from "../ui/UserSearch";
 import ConnectionRequestsModal from "./ConnectionRequestsModal";
@@ -39,6 +39,31 @@ const formatTime = (timestamp) => {
   if (minutes < 1440) return `${Math.floor(minutes / 60)}h`;
   if (minutes < 10080) return `${Math.floor(minutes / 1440)}d`;
   return date.toLocaleDateString([], { month: "short", day: "numeric" });
+};
+
+const ATTACHMENTS = [
+  { prefix: "image/", label: "Photo", Icon: ImageIcon },
+  { prefix: "video/", label: "Video", Icon: Video },
+  { prefix: "audio/", label: "Audio", Icon: Music },
+];
+const DOCUMENT = { label: "Document", Icon: FileText };
+
+const MessagePreview = ({ message }) => {
+  if (!message) return "No messages yet";
+  if (message.deletedForEveryone) return "Message deleted";
+  const sender = message.isFromMe ? "You: " : "";
+  if (message.messageType === "file") {
+    const type = message.fileMetadata?.fileType || "";
+    const { label, Icon } = ATTACHMENTS.find(({ prefix }) => type.startsWith(prefix)) || DOCUMENT;
+    return (
+      <>
+        {sender}
+        <Icon size={14} strokeWidth={1.5} aria-hidden="true" className="mr-1 inline-block align-[-2px]" />
+        {label}
+      </>
+    );
+  }
+  return message.content ? `${sender}${message.content}` : "No messages yet";
 };
 
 const BrandMark = ({ size = 24, animated = false }) => (
@@ -81,10 +106,6 @@ const IconButton = ({ label, count = 0, onClick, children }) => (
 
 const ConversationRow = ({ conversation, selected, unread, onSelect, onMenu }) => {
   const { otherUser, lastMessage } = conversation;
-  const preview = lastMessage?.content
-    ? `${lastMessage.isFromMe ? "You: " : ""}${lastMessage.content}`
-    : "No messages yet";
-
   return (
     <motion.li
       layout="position"
@@ -111,7 +132,9 @@ const ConversationRow = ({ conversation, selected, unread, onSelect, onMenu }) =
             </span>
           </span>
           <span className="flex items-center justify-between gap-2">
-            <span className="truncate text-[13px] text-muted">{preview}</span>
+            <span className="truncate text-[13px] text-muted">
+              <MessagePreview message={lastMessage} />
+            </span>
             {unread && (
               <span className="h-2 w-2 shrink-0 rounded-full bg-copper">
                 <span className="sr-only">Unread</span>
