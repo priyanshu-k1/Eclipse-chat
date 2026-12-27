@@ -45,6 +45,8 @@ const devicePayload = (userId, deviceId, identityKey, signingKey) =>
 // the deviceId when it logs in again (the JWT is unique per login).
 const bindPayload = (token) => `eclipse-bind-v1|${token}`;
 
+const promotePayload = (userId, deviceId, token) => `eclipse-promote-v1|${userId}|${deviceId}|${token}`;
+
 // Small in-process sliding-window limiter. Fine for a single instance;
 // move to Redis (or express-rate-limit with a shared store) if you scale out.
 const hits = new Map();
@@ -67,4 +69,4 @@ setInterval(() => {
   }
 }, 10 * 60 * 1000).unref();
 
-module.exports = { isKey, isSig, verifyEd25519, devicePayload, bindPayload, allow };
+module.exports = { isKey, isSig, verifyEd25519, devicePayload, bindPayload, promotePayload, allow };

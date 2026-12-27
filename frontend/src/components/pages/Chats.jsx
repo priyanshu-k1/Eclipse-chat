@@ -211,6 +211,7 @@ const Chats = () => {
   }, []);
 
   const handleLogout = useCallback(() => {
+    api("/auth/logout", { method: "POST" }).catch(() => {});
     localStorage.removeItem("token");
     navigate("/login");
   }, [navigate]);

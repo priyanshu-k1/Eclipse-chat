@@ -9,6 +9,7 @@ const SessionManagementModal = ({isOpen}) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState("");
+  const [confirmId, setConfirmId] = useState(null);
     useEffect(() => {
         if (isOpen) {
             fetchSessions();
@@ -121,6 +122,11 @@ const SessionManagementModal = ({isOpen}) => {
           <button type="button" className="btn btn-ghost btn-sm" onClick={fetchSessions}>Try again</button>
         </div>
       )}
+      {confirmId && (
+        <p role="alert" className="rounded-lg bg-danger-soft p-3 text-caption">
+          If this ends a device's last session, the device is unlinked and its keys and messages are erased when it next signs in.
+        </p>
+      )}
       {loading ? (
         [0, 1].map((i) => <div key={i} className="skeleton h-16" />)
       ) : sorted.length === 0 ? (
@@ -141,7 +147,22 @@ const SessionManagementModal = ({isOpen}) => {
                   {session.isCurrent ? (
                     <span className="text-caption text-accent-text">This device</span>
                   ) : (
-                    <button type="button" className="btn btn-destructive btn-sm" onClick={() => terminateSession(session.id)}>Terminate</button>
+                    <span className="flex gap-1">
+                      {confirmId === session.id && (
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmId(null)}>Cancel</button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-destructive btn-sm"
+                        onClick={() => {
+                          if (confirmId !== session.id) return setConfirmId(session.id);
+                          setConfirmId(null);
+                          terminateSession(session.id);
+                        }}
+                      >
+                        {confirmId === session.id ? "Confirm" : "Terminate"}
+                      </button>
+                    </span>
                   )}
                 </motion.li>
               );
@@ -150,7 +171,22 @@ const SessionManagementModal = ({isOpen}) => {
         </ul>
       )}
       {sorted.some((s) => !s.isCurrent) && (
-        <button type="button" className="btn btn-destructive w-full" onClick={terminateAllOtherSessions}>Terminate all other sessions</button>
+        <div className="space-y-2">
+          <button
+            type="button"
+            className="btn btn-destructive w-full"
+            onClick={() => {
+              if (confirmId !== "all") return setConfirmId("all");
+              setConfirmId(null);
+              terminateAllOtherSessions();
+            }}
+          >
+            {confirmId === "all" ? "Confirm: terminate all other sessions" : "Terminate all other sessions"}
+          </button>
+          {confirmId === "all" && (
+            <button type="button" className="btn btn-ghost w-full" onClick={() => setConfirmId(null)}>Cancel</button>
+          )}
+        </div>
       )}
     </div>
   );

@@ -43,7 +43,10 @@ const DevicesPanel = ({ isOpen }) => {
 
   if (!isOpen) return null;
 
+  const canSaveCode = Boolean(data?.canApprove && data.devices.some((d) => d.isCurrent && d.isPrimary));
+
   const token = () => localStorage.getItem("token");
+  const promotable = data?.canApprove ? data.devices.find((d) => d.isCurrent && d.status === "active" && !d.isPrimary) : null;
 
   const act = async (id, work, done) => {
     setBusyId(id);
@@ -136,10 +139,10 @@ const DevicesPanel = ({ isOpen }) => {
                       {device.safety}
                     </p>
                     <div className="mt-3 flex gap-2">
-                      {!data.canApprove && (
+                      {data.canApprove && (
                         <button
                           type="button"
-                          className="flex-1 bg-accent rounded-2xl"
+                          className="flex-1 bg-accent rounded-2xl py-2 hover:bg-accent/80 disabled:bg-accent-muted disabled:text-fg-muted"
                           disabled={busyId === device.deviceId}
                           onClick={() => act(device.deviceId, () => deviceManager.approveDevice(token(), device), "Device approved.")}
                         >
@@ -148,7 +151,7 @@ const DevicesPanel = ({ isOpen }) => {
                       )}
                       <button
                         type="button"
-                        className="btn btn-ghost btn-sm flex-1"
+                        className="flex-1 bg-danger rounded-2xl py-2 text-center hover:bg-danger/80 disabled:bg-danger-muted disabled:text-fg-muted"
                         disabled={busyId === device.deviceId}
                         onClick={() => act(device.deviceId, () => deviceManager.removeDevice(token(), device.deviceId), "Device removed.")}
                       >
@@ -207,6 +210,33 @@ const DevicesPanel = ({ isOpen }) => {
             )}
           </section>
 
+          {promotable && (
+            <section aria-label="Primary device" className="rounded-xl border border-line bg-surface p-4">
+              <p className="text-caption text-fg-muted">
+                Make this your primary device. It will manage your recovery code, and your current primary becomes a
+                normal linked device that can be removed.
+              </p>
+              <div className="mt-3 flex gap-2">
+                {confirmId === "promote" && (
+                  <button type="button" className="btn btn-ghost btn-sm flex-1" onClick={() => setConfirmId(null)}>
+                    Cancel
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-sm flex-1"
+                  disabled={busyId === promotable.deviceId}
+                  onClick={() => {
+                    if (confirmId !== "promote") return setConfirmId("promote");
+                    act(promotable.deviceId, () => deviceManager.promoteDevice(token(), promotable.deviceId), "This is now your primary device.");
+                  }}
+                >
+                  {confirmId === "promote" ? "Confirm" : "Make primary"}
+                </button>
+              </div>
+            </section>
+          )}
+
           <section aria-label="Recovery code">
             <h3 className="settings-title px-2 text-caption! font-medium! text-fg-muted">Recovery code</h3>
             {recovery ? (
@@ -253,12 +283,12 @@ const DevicesPanel = ({ isOpen }) => {
                   <div className="min-w-0 flex-1">
                     <p className="settings-row-title">Recovery code</p>
                     <p className="settings-row-desc">
-                      {data?.canApprove
+                      {canSaveCode
                         ? "Restores your keys if you lose all your devices."
                         : "Recovery codes are created on your primary device."}
                     </p>
                   </div>
-                  {data?.canApprove && (
+                  {canSaveCode && (
                     <button type="button" className="btn btn-sm" onClick={startRecovery}>
                       New code
                     </button>

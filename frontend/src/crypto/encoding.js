@@ -6,6 +6,8 @@ export const devicePayload = (userId, deviceId, identityKey, signingKey) =>
 
 export const bindPayload = (token) => `eclipse-bind-v1|${token}`;
 
+export const promotePayload = (userId, deviceId, token) => `eclipse-promote-v1|${userId}|${deviceId}|${token}`;
+
 export const bytesToB64 = (bytes) => {
   let binary = '';
   for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);

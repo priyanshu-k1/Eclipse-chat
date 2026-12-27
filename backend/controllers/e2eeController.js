@@ -6,7 +6,7 @@ const Orbit = require('../models/orbitModel');
 const KeyBackup = require('../models/keyBackupModel');
 const findUserByEclipseId = require('../utils/findUserByEclipseId');
 const { getSocketIO } = require('../socket/socketHandler');
-const { isKey, isSig, verifyEd25519, devicePayload, bindPayload, allow } = require('../utils/e2eeCrypto');
+const { isKey, isSig, verifyEd25519, devicePayload, bindPayload, promotePayload, allow } = require('../utils/e2eeCrypto');
 const { revokeDevices } = require('../utils/e2eeSessions');
 
 const MAX_LIVE_DEVICES = 5;
@@ -173,6 +173,36 @@ const approveDevice = async (req, res) => {
   } catch (error) {
     console.error('Error approving device:', error);
     fail(res, 500, 'error', 'Failed to approve device', error);
+  }
+};
+
+const promoteDevice = async (req, res) => {
+  try {
+    if (!allow(`promote:${req.user.id}`, 5, 10 * 60 * 1000)) {
+      return fail(res, 429, 'rate_limited', 'Too many attempts. Try again later.');
+    }
+
+    const { deviceId } = req.device;
+    if (req.params.deviceId !== deviceId) {
+      return fail(res, 403, 'not_current_device', 'A device can only promote itself');
+    }
+
+    const { rootSignature } = req.body || {};
+    if (!isSig(rootSignature)) return fail(res, 400, 'validation_error', 'rootSignature is required');
+
+    const account = await User.findById(req.user._id).select('rootKey');
+    if (!account?.rootKey || !verifyEd25519(account.rootKey, promotePayload(req.user._id, deviceId, req.token), rootSignature)) {
+      return fail(res, 400, 'invalid_signature', 'Signature does not match the account root key');
+    }
+
+    await Device.updateOne({ _id: req.device._id, status: 'active' }, { $set: { isPrimary: true } });
+    await Device.updateMany({ userId: req.user._id, deviceId: { $ne: deviceId } }, { $set: { isPrimary: false } });
+
+    emitDevicesChanged(req.user, 'promoted');
+    res.json({ type: 'success', deviceId, isPrimary: true });
+  } catch (error) {
+    console.error('Error promoting device:', error);
+    fail(res, 500, 'error', 'Failed to make this device primary', error);
   }
 };
 
@@ -392,6 +422,7 @@ module.exports = {
   bindDevice,
   listDevices,
   approveDevice,
+  promoteDevice,
   revokeDevice,
   uploadKeys,
   keyCount,

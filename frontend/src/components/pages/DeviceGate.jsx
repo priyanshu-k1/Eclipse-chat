@@ -323,6 +323,39 @@ const RecoverStep = ({ ctx, token, onReady, onBack }) => {
   );
 };
 
+const PromoteStep = ({ ctx, token, onDone }) => {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const promote = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await deviceManager.promoteDevice(token, ctx.deviceId);
+      onDone({ ...ctx, isPrimary: true });
+    } catch (err) {
+      setError(errorCopy(err).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Shell title="Make this your primary device?">
+      <p className="mt-2 text-body text-fg-muted">
+        Your keys are restored. The primary device manages your recovery code and can't be removed by your other
+        devices. Your current primary becomes a normal linked device.
+      </p>
+      {error && <ErrorLine>{error}</ErrorLine>}
+      <button type="button" onClick={promote} disabled={busy} className={`${primaryButton} mt-6 w-full`}>
+        {busy ? "Updating\u2026" : "Make primary"}
+      </button>
+      <button type="button" onClick={() => onDone(ctx)} disabled={busy} className={`${ghostButton} mt-2 w-full`}>
+        Not now
+      </button>
+    </Shell>
+  );
+};
+
 const FailedStep = ({ error, onRetry, onLogout }) => {
   const { message, canRetry } = errorCopy(error);
   return (
@@ -405,8 +438,15 @@ const DeviceGate = ({ children }) => {
       );
     case "recover":
       return (
-        <RecoverStep ctx={view.ctx} token={token} onReady={show} onBack={() => setView({ name: "awaiting", ctx: view.ctx })} />
+        <RecoverStep
+          ctx={view.ctx}
+          token={token}
+          onReady={(ctx) => setView({ name: "promote", ctx })}
+          onBack={() => setView({ name: "awaiting", ctx: view.ctx })}
+        />
       );
+    case "promote":
+      return <PromoteStep ctx={view.ctx} token={token} onDone={show} />;
     case "failed":
       return <FailedStep error={view.error} onRetry={retry} onLogout={logout} />;
     default:

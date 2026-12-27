@@ -32,6 +32,7 @@ export const e2eeApi = (token) => ({
   bind: (body) => request(token, 'POST', `${E2EE}/devices/bind`, body),
   list: () => request(token, 'GET', `${E2EE}/devices`),
   approve: (deviceId, body) => request(token, 'POST', `${E2EE}/devices/${encodeURIComponent(deviceId)}/approve`, body),
+  promote: (deviceId, body) => request(token, 'POST', `${E2EE}/devices/${encodeURIComponent(deviceId)}/promote`, body),
   revoke: (deviceId) => request(token, 'POST', `${E2EE}/devices/${encodeURIComponent(deviceId)}/revoke`),
   uploadKeys: (body) => request(token, 'POST', `${E2EE}/keys`, body),
   keyCount: () => request(token, 'GET', `${E2EE}/keys/count`),

@@ -1,5 +1,5 @@
 import { ApiError } from './api.js';
-import { devicePayload, generateRecoveryCode, safetyCode } from './encoding.js';
+import { devicePayload, generateRecoveryCode, promotePayload, safetyCode } from './encoding.js';
 
 const ONE_TIME_KEY_TARGET = 50;
 const ONE_TIME_KEY_LOW_WATER = 25;
@@ -124,6 +124,12 @@ export const createDeviceManager = ({
           await api.bind({ deviceId: local.deviceId, proof: await crypto.signBind(userId, token) });
         } catch (error) {
           if (!(error instanceof ApiError) || ![404, 410].includes(error.status)) throw error;
+          if (error.status === 404 && eclipseId && (await crypto.getTrust(userId, eclipseId))) {
+            throw new DeviceError(
+              'device_unknown',
+              "The server doesn't recognise this device. Your keys and messages are still on this browser."
+            );
+          }
           await crypto.wipe(userId);
           local = await crypto.getLocal(userId);
         }
@@ -265,6 +271,12 @@ export const createDeviceManager = ({
     await apiFor(token).approve(device.deviceId, { rootSignature });
   };
 
+  const promoteDevice = async (token, deviceId) => {
+    const { userId } = parseToken(token);
+    const rootSignature = await crypto.signWithRoot(userId, promotePayload(userId, deviceId, token));
+    await apiFor(token).promote(deviceId, { rootSignature });
+  };
+
   const removeDevice = (token, deviceId) => apiFor(token).revoke(deviceId);
 
   const newRecoveryCode = () => generateRecoveryCode();
@@ -285,6 +297,7 @@ export const createDeviceManager = ({
     recoverWithCode,
     listDevices,
     approveDevice,
+    promoteDevice,
     removeDevice,
     newRecoveryCode,
     saveRecoveryCode,

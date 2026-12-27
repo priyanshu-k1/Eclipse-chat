@@ -9,6 +9,7 @@ router.post('/devices', e2ee.registerDevice);
 router.post('/devices/bind', e2ee.bindDevice);
 router.get('/devices', e2ee.listDevices);
 router.post('/devices/:deviceId/approve', e2ee.approveDevice);
+router.post('/devices/:deviceId/promote', requireActiveDevice, e2ee.promoteDevice);
 router.post('/devices/:deviceId/revoke', requireActiveDevice, e2ee.revokeDevice);
 
 router.post('/keys', requireActiveDevice, e2ee.uploadKeys);
