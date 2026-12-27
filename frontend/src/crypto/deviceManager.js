@@ -279,6 +279,14 @@ export const createDeviceManager = ({
 
   const removeDevice = (token, deviceId) => apiFor(token).revoke(deviceId);
 
+  const handleRemoved = async (token, deviceId) => {
+    const { userId } = parseToken(token);
+    const local = await crypto.getLocal(userId);
+    if (deviceId && local.deviceId && local.deviceId !== deviceId) return false;
+    await crypto.wipe(userId);
+    return true;
+  };
+
   const newRecoveryCode = () => generateRecoveryCode();
   const saveRecoveryCode = async (token, recoveryCode) => {
     const { userId } = parseToken(token);
@@ -299,6 +307,7 @@ export const createDeviceManager = ({
     approveDevice,
     promoteDevice,
     removeDevice,
+    handleRemoved,
     newRecoveryCode,
     saveRecoveryCode,
     topUpKeys

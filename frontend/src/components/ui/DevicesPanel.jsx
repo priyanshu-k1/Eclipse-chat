@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, CircleAlert, Copy, KeyRound, Laptop, ShieldCheck, Smartphone } from "lucide-react";
-import { deviceManager } from "../../crypto/index.js";
+import { deviceManager, onDeviceEvent } from "../../crypto/index.js";
 
 const POLL_MS = 5000;
 
 const iconFor = (name) => (/iphone|ipad|ios|android|phone|mobile/i.test(name || "") ? Smartphone : Laptop);
+
+const lastActive = (value) => {
+  if (!value) return null;
+  const date = new Date(value);
+  return `Last active ${date.toLocaleDateString(undefined, { day: "numeric", month: "short" })}, ${date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
+};
 
 const DevicesPanel = ({ isOpen }) => {
   const [data, setData] = useState(null);
@@ -40,6 +46,8 @@ const DevicesPanel = ({ isOpen }) => {
       clearTimeout(timer);
     };
   }, [isOpen, load]);
+
+  useEffect(() => (isOpen ? onDeviceEvent("devices", load) : undefined), [isOpen, load]);
 
   if (!isOpen) return null;
 
@@ -179,19 +187,19 @@ const DevicesPanel = ({ isOpen }) => {
                       <div className="min-w-0 flex-1">
                         <p className="settings-row-title truncate">{device.name || "Unknown device"}</p>
                         <p className="settings-row-desc">
-                          {[device.isPrimary && "Primary", device.isCurrent && "This device"].filter(Boolean).join(" \u00b7 ") ||
+                          {[device.isPrimary && "Primary", device.isCurrent ? "This device" : lastActive(device.lastSeenAt)].filter(Boolean).join(" \u00b7 ") ||
                             "Linked"}
                         </p>
                       </div>
                       {removable &&
                         (confirmId === device.deviceId ? (
                           <span className="flex gap-1">
-                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmId(null)}>
+                            <button type="button" className="text-white hover:text-success mx-3.5" onClick={() => setConfirmId(null)}>
                               Cancel
                             </button>
                             <button
                               type="button"
-                              className="btn btn-ghost btn-sm"
+                              className="text-danger"
                               disabled={busyId === device.deviceId}
                               onClick={() => act(device.deviceId, () => deviceManager.removeDevice(token(), device.deviceId), "Device removed.")}
                             >
@@ -199,7 +207,7 @@ const DevicesPanel = ({ isOpen }) => {
                             </button>
                           </span>
                         ) : (
-                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmId(device.deviceId)}>
+                          <button type="button" className="text-danger  hover:text-danger/30" onClick={() => setConfirmId(device.deviceId)}>
                             Remove
                           </button>
                         ))}

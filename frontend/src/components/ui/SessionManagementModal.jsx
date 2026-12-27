@@ -149,11 +149,11 @@ const SessionManagementModal = ({isOpen}) => {
                   ) : (
                     <span className="flex gap-1">
                       {confirmId === session.id && (
-                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmId(null)}>Cancel</button>
+                        <button type="button" className="text-white hover:text-success mx-3.5" onClick={() => setConfirmId(null)}>Cancel</button>
                       )}
                       <button
                         type="button"
-                        className="btn btn-destructive btn-sm"
+                        className="text-danger bg-danger/20 p-1.5 rounded-full hover:bg-danger/30 "
                         onClick={() => {
                           if (confirmId !== session.id) return setConfirmId(session.id);
                           setConfirmId(null);
@@ -174,17 +174,17 @@ const SessionManagementModal = ({isOpen}) => {
         <div className="space-y-2">
           <button
             type="button"
-            className="btn btn-destructive w-full"
+            className="bg-danger p-1.5 rounded-full w-full hover:bg-danger/80 text-white"
             onClick={() => {
               if (confirmId !== "all") return setConfirmId("all");
               setConfirmId(null);
               terminateAllOtherSessions();
             }}
           >
-            {confirmId === "all" ? "Confirm: terminate all other sessions" : "Terminate all other sessions"}
+            {confirmId === "all" ? "Confirm to terminate all other sessions" : "Terminate all other sessions"}
           </button>
           {confirmId === "all" && (
-            <button type="button" className="btn btn-ghost w-full" onClick={() => setConfirmId(null)}>Cancel</button>
+            <button type="button" className="bg-success p-1.5 rounded-full  w-full hover:bg-success/80" onClick={() => setConfirmId(null)}>Cancel</button>
           )}
         </div>
       )}

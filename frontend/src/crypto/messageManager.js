@@ -160,6 +160,23 @@ export const createMessageManager = ({ crypto, apiFor, topUpKeys = async () => {
     return result.status !== 'duplicate';
   };
 
+  const refreshContact = async (session, peerEclipseId) => {
+    const { userId, eclipseId, api } = context(session.token);
+    await syncInbox(session).catch(() => 0);
+    const bundle = await api.bundle(peerEclipseId);
+    const evaluation = await crypto.evaluateBundle(userId, peerEclipseId, bundle, {
+      self: peerEclipseId === eclipseId
+    });
+    if (evaluation.status !== 'changed' && evaluation.status !== 'no_keys') {
+      await crypto.pruneSessions(
+        userId,
+        peerEclipseId,
+        evaluation.devices.map((d) => d.deviceId)
+      );
+    }
+    return evaluation.status;
+  };
+
   const resolveTargets = async (session, api, recipientEclipseId, myEclipseId) => {
     const [theirs, mine] = await Promise.all([api.bundle(recipientEclipseId), api.bundle(myEclipseId)]);
     const theirCheck = await crypto.evaluateBundle(session.userId, recipientEclipseId, theirs);
@@ -203,6 +220,7 @@ export const createMessageManager = ({ crypto, apiFor, topUpKeys = async () => {
     const targets = [...devices.values()].map((device) => ({
       deviceId: device.deviceId,
       identityKey: device.identityKey,
+      owner: device.owner,
       key: have.has(device.deviceId) ? null : pickKey(claimed.get(device.deviceId))
     }));
     return { targets, rejected };
@@ -219,7 +237,6 @@ export const createMessageManager = ({ crypto, apiFor, topUpKeys = async () => {
     return error;
   };
 
-  // Encrypts for every device, posts, and retries if the device list changed.
   const deliver = async (session, recipientEclipseId, plaintext, post) => {
     const { userId, eclipseId, api } = context(session.token);
     const scoped = { ...session, userId };
@@ -406,5 +423,5 @@ export const createMessageManager = ({ crypto, apiFor, topUpKeys = async () => {
     return crypto.purgeExpired(userId, new Date().toISOString());
   };
 
-  return { syncInbox, ingest, sendText, setReaction, sendCaptureNotice, loadConversation, previews, applyMeta, deleteLocal, purgeExpired };
+  return { refreshContact, syncInbox, ingest, sendText, setReaction, sendCaptureNotice, loadConversation, previews, applyMeta, deleteLocal, purgeExpired };
 };

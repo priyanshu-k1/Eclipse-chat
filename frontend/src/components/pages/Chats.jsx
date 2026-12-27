@@ -8,6 +8,7 @@ import UserMenuModal from "../ui/UserMenuModal";
 import UserSearch from "../ui/UserSearch";
 import ConnectionRequestsModal from "./ConnectionRequestsModal";
 import MessageArea from "./MessageArea";
+import DeviceLinkBanner from "../ui/DeviceLinkBanner";
 import { messageManager, useDevice } from "../../crypto/index.js";
 import ProtectedContent from "../ui/ProtectedContent.jsx";
 import logo from "../../assets/favicon.svg"
@@ -158,6 +159,7 @@ const Chats = () => {
   const [selectedUser, setSelectedUser] = useState(null);
   const [tab, setTab] = useState("all");
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [menuView, setMenuView] = useState("home");
   const [isRequestsOpen, setIsRequestsOpen] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
   const [menu, setMenu] = useState(null);
@@ -438,7 +440,14 @@ const Chats = () => {
   }
 
   const openRequests = () => setIsRequestsOpen(true);
-  const openProfile = () => setIsMenuOpen(true);
+  const openProfile = () => {
+    setMenuView("home");
+    setIsMenuOpen(true);
+  };
+  const reviewDevices = () => {
+    setMenuView("devices");
+    setIsMenuOpen(true);
+  };
 
   return (
     <MotionConfig reducedMotion="user">
@@ -463,6 +472,7 @@ const Chats = () => {
         </nav>
 
         <aside className={`${selectedUser ? "hidden md:flex" : "flex"} w-full flex-col border-r border-line bg-surface md:w-75 lg:w-80`}>
+          <DeviceLinkBanner onReview={reviewDevices} />
           <header className="flex items-center gap-3 px-4 pt-4">
             <button type="button" className="rounded-full md:hidden" aria-label="Your profile" onClick={openProfile}>
               <Avatar person={user} size="w-9" />
@@ -618,6 +628,7 @@ const Chats = () => {
 
       <UserMenuModal
         isOpen={isMenuOpen}
+        initialView={menuView}
         onClose={() => setIsMenuOpen(false)}
         user={user}
         onLogout={handleLogout}

@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/userModel');
 const Device = require('../models/deviceModel');
+const { hashToken } = require('../utils/e2eeSessions');
 
 const authenticate = async (req, res, next) => {
   try {
@@ -17,13 +18,15 @@ const authenticate = async (req, res, next) => {
     }).select('-password');
     
     if (!user) {
+      if (await Device.exists({ userId: decoded.id, revokedTokenHashes: hashToken(token) })) {
+        return res.status(401).json({ message: 'This device was removed from your account.', type: 'device_revoked' });
+      }
       return res.status(401).json({ message: 'Authentication failed' });
     }
 
     req.user = user;
     req.avatar = user.avatar;
     req.token = token;
-    // Device this session is bound to (null until bound, or for legacy sessions)
     req.deviceId = user.tokens.find((t) => t.token === token)?.deviceId || null;
     next();
   } catch (error) {
@@ -34,7 +37,6 @@ const authenticate = async (req, res, next) => {
 
 
 
-// Only sessions bound to an approved (active) device may use E2EE endpoints.
 const requireActiveDevice = async (req, res, next) => {
   try {
     if (!req.deviceId) {
@@ -52,4 +54,4 @@ const requireActiveDevice = async (req, res, next) => {
   }
 };
 
-module.exports = { authenticate, requireActiveDevice };
+module.exports = { authenticate, requireActiveDevice };

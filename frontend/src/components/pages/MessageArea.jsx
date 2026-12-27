@@ -8,7 +8,7 @@ import NotificationModal from '../ui/NotificationModal';
 import AddFriendPopup from '../ui/AddFriendPopup';
 import FileUpload from '../ui/FileUpload';
 import ContactInfoPanel from '../ui/ContactInfoPanel.jsx';
-import { MessageError, identityManager, messageManager, useDevice } from '../../crypto/index.js';
+import { MessageError, identityManager, messageManager, useDevice, attachDeviceEvents, onDeviceEvent } from '../../crypto/index.js';
 import ProtectedContent, { onCaptureAttempt } from '../ui/ProtectedContent';
 import EmojiTray from '../ui/EmojiTray';
 import CaptainGuide from '../ui/CaptainGuide';
@@ -286,6 +286,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
   const selectedUserId = selectedUser?.id || selectedUser?._id;
   const currentId = currentUser?.eclipseId;
   const currentName = currentUser?.displayName || currentUser?.username;
+  const [deviceTick, setDeviceTick] = useState(0);
   const device = useDevice();
   const deviceId = device?.deviceId;
   const session = useMemo(() => ({ token: localStorage.getItem('token'), deviceId }), [deviceId]);
@@ -379,6 +380,23 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
     if (restoreFocus) textareaRef.current?.focus();
   }, []);
 
+  useEffect(
+    () =>
+      onDeviceEvent('contact', ({ eclipseId }) => {
+        if (eclipseId === selectedUserRef.current?.eclipseId) return;
+        messageManager.refreshContact(session, eclipseId).catch(() => {});
+      }),
+    [session]
+  );
+
+  useEffect(
+    () =>
+      onDeviceEvent('devices', () => {
+        if (currentId) messageManager.refreshContact(session, currentId).catch(() => {});
+      }),
+    [session, currentId]
+  );
+
   useEffect(() => {
     if (!selectedId) return undefined;
     let active = true;
@@ -386,10 +404,21 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
     const apply = (result) => {
       if (active) setTrust({ state: result.state, verified: result.verified });
     };
+    const refresh = async () => {
+      await messageManager.refreshContact(session, selectedId).catch(() => {});
+      await identityManager.check(session, selectedId).then(apply).catch(() => {});
+    };
     identityManager.status(session, selectedId).then(apply).catch(() => {});
-    identityManager.check(session, selectedId).then(apply).catch(() => {});
+    refresh();
+    const off = onDeviceEvent('contact', ({ eclipseId }) => {
+      if (eclipseId !== selectedId) return;
+      refresh().then(() => {
+        if (active) setDeviceTick((tick) => tick + 1);
+      });
+    });
     return () => {
       active = false;
+      off();
     };
   }, [selectedId, session]);
 
@@ -526,7 +555,6 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
   const handleReact = useCallback(
     async (messageId, emoji) => {
       const recipientEclipseId = selectedUserRef.current?.eclipseId;
-      // Show the change right away; the refetch below corrects it if the request fails.
       setMessages((prev) =>
         prev.map((msg) => {
           if (msg.id !== messageId) return msg;
@@ -808,12 +836,15 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
     });
     [...LEGACY_MESSAGE_EVENTS, ...PERMISSION_EVENTS, 'message_reaction'].forEach((event) => s.on(event, refetch));
 
+    const detachDeviceEvents = attachDeviceEvents(s);
+
     const pingInterval = setInterval(() => s.emit('ping'), 30000);
 
     setSocket(s);
 
     return () => {
       clearInterval(pingInterval);
+      detachDeviceEvents();
       s.disconnect();
       setSocket(null);
       setPresence({});
@@ -1506,6 +1537,7 @@ const MessageArea = ({ selectedUser, currentUser, onBack, onMessageSent, onMessa
       />
       {panelOpen && (
         <ContactInfoPanel
+          key={`${selectedId}:${deviceTick}`}
           user={selectedUser}
           session={session}
           statusText={getStatusText(userStatus)}

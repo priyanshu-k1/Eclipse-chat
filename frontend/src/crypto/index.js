@@ -19,4 +19,5 @@ export const identityManager = createIdentityManager({
   apiFor: e2eeApi,
   afterAccept: (session) => messageManager.syncInbox(session)
 });
+export { onDeviceEvent, emitDeviceEvent, attachDeviceEvents } from './deviceEvents.js';
 export { DeviceContext, useDevice } from './deviceContext.js';

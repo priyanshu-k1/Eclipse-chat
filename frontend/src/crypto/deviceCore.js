@@ -53,6 +53,7 @@ export const createDeviceCore = ({ vz, store, locks = null }) => {
     if (record && record.identityKey !== target.identityKey) throw new Error('identity_changed');
 
     if (record && record.sessions.length) {
+      if (target.owner) record.owner = target.owner;
       const session = Session.fromPickle(record.sessions[0]);
       try {
         const out = JSON.parse(session.encrypt(plaintext));
@@ -73,7 +74,7 @@ export const createDeviceCore = ({ vz, store, locks = null }) => {
         const session = account.createOutboundSession(target.identityKey, target.key);
         try {
           const out = JSON.parse(session.encrypt(plaintext));
-          await store.put(key, { identityKey: target.identityKey, sessions: [session.pickle()] });
+          await store.put(key, { identityKey: target.identityKey, owner: target.owner, sessions: [session.pickle()] });
           return { deviceId: target.deviceId, kind: out.type, body: out.body };
         } finally {
           session.free();
@@ -83,9 +84,10 @@ export const createDeviceCore = ({ vz, store, locks = null }) => {
     );
   };
 
-  const decryptEnvelope = async (userId, { senderDeviceId, kind, body, expectedIdentityKey }) => {
+  const decryptEnvelope = async (userId, { senderDeviceId, senderEclipseId, kind, body, expectedIdentityKey }) => {
     const key = sessionKey(userId, senderDeviceId);
     const record = (await store.get(key)) || { identityKey: null, sessions: [] };
+    if (senderEclipseId) record.owner = senderEclipseId;
 
     for (let i = 0; i < record.sessions.length; i += 1) {
       const session = Session.fromPickle(record.sessions[i]);
@@ -228,7 +230,6 @@ export const createDeviceCore = ({ vz, store, locks = null }) => {
     saveReaction: (userId, { messageId, from, rev, emoji }) =>
       serial(userId, () => store.put(reactionKey(userId, messageId, from), { rev, emoji })),
 
-    // Each envelope can be decrypted only once, so the result is cached by revision.
     openReaction: (userId, item) =>
       serial(userId, async () => {
         const key = reactionKey(userId, item.messageId, item.from);
@@ -242,7 +243,6 @@ export const createDeviceCore = ({ vz, store, locks = null }) => {
           const result = await decryptEnvelope(userId, item);
           consumed = result.consumed;
           const payload = JSON.parse(result.plaintext);
-          // The target id is encrypted too, so a reaction can't be moved to another message.
           if (payload.type === 'reaction' && payload.targetId === item.messageId) {
             emoji = String(payload.emoji ?? '').slice(0, 16) || null;
           }
@@ -351,6 +351,20 @@ export const createDeviceCore = ({ vz, store, locks = null }) => {
     markKeysPublished: (userId) => serial(userId, () => withAccount(userId, 'device', (a) => a.markKeysAsPublished())),
 
     wipe: (userId) => serial(userId, () => store.delPrefix(`${userId}:`)),
+
+    pruneSessions: (userId, owner, keepIds) =>
+      serial(userId, async () => {
+        const prefix = k(userId, 'sess:');
+        const keep = new Set(keepIds);
+        const dropped = [];
+        for (const { name, value } of await store.list(prefix)) {
+          const deviceId = name.slice(prefix.length);
+          if (value.owner !== owner || keep.has(deviceId)) continue;
+          await store.del(name);
+          dropped.push(deviceId);
+        }
+        return dropped;
+      }),
 
     sessionsFor: (userId, deviceIds) =>
       serial(userId, async () => {

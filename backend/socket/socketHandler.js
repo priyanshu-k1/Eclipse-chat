@@ -1,13 +1,31 @@
 const { Server } = require('socket.io');
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const User = require('../models/userModel');
 const Message = require('../models/messageModel');
+const Device = require('../models/deviceModel');
 const findUserByEclipseId = require('../utils/findUserByEclipseId');
 
 let ioInstance = null;
 const getSocketIO = () => ioInstance;
 
 const SETTABLE_STATUSES = new Set(['online', 'idle', 'away']);
+const LAST_SEEN_THROTTLE_MS = 5 * 60 * 1000;
+
+const touchDevice = async (deviceId) => {
+  try {
+    await Device.updateOne(
+      {
+        deviceId,
+        status: 'active',
+        $or: [{ lastSeenAt: null }, { lastSeenAt: { $lt: new Date(Date.now() - LAST_SEEN_THROTTLE_MS) } }]
+      },
+      { $set: { lastSeenAt: new Date() } }
+    );
+  } catch (error) {
+    console.error('Error updating last seen:', error);
+  }
+};
 
 function generateRoomId(eclipseId1, eclipseId2) {
   return [eclipseId1, eclipseId2].sort().join('_');
@@ -70,7 +88,14 @@ const initializeSocket = (server) => {
       const user = await User.findOne({ _id: decoded.id, 'tokens.token': token })
         .select('eclipseId username tokens.$');
 
-      if (!user) return next(new Error('Authentication failed'));
+      if (!user) {
+        const failure = new Error('Authentication failed');
+        const hash = crypto.createHash('sha256').update(token).digest('hex');
+        if (await Device.exists({ userId: decoded.id, revokedTokenHashes: hash })) {
+          failure.data = { type: 'device_revoked' };
+        }
+        return next(failure);
+      }
 
       socket.userId = user._id.toString();
       socket.eclipseId = user.eclipseId;
@@ -85,7 +110,10 @@ const initializeSocket = (server) => {
   io.on('connection', (socket) => {
     const { eclipseId, username } = socket;
     socket.join(`user_${eclipseId}`);
-    if (socket.deviceId) socket.join(`device_${socket.deviceId}`);
+    if (socket.deviceId) {
+      socket.join(`device_${socket.deviceId}`);
+      touchDevice(socket.deviceId);
+    }
 
     const markOnline = () => {
       const existing = onlineUsers.get(eclipseId);
@@ -130,19 +158,6 @@ const initializeSocket = (server) => {
       } catch (error) {
         console.error('Error joining room:', error);
       }
-    });
-
-    socket.on('private_message', (data) => {
-      const { roomId, message, recipientId } = data || {};
-      if (!socket.rooms.has(roomId)) return;
-
-      updateUserActivity(eclipseId);
-      socket.to(roomId).emit('receive_message', {
-        message,
-        senderId: eclipseId,
-        recipientId,
-        timestamp: new Date()
-      });
     });
 
     socket.on('message_seen', async (data) => {

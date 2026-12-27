@@ -1,3 +1,5 @@
+import { emitDeviceEvent } from './deviceEvents.js';
+
 const ROOT = import.meta.env?.VITE_API_URL || 'http://localhost:5001';
 const E2EE = `${ROOT}/api/e2ee`;
 const MESSAGES = `${ROOT}/api/messages`;
@@ -23,7 +25,10 @@ const request = async (token, method, url, body) => {
     body: body ? JSON.stringify(body) : undefined
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, data);
+  if (!res.ok) {
+    if (res.status === 401 && data.type === 'device_revoked') emitDeviceEvent('removed', { deviceId: null });
+    throw new ApiError(res.status, data);
+  }
   return data;
 };
 

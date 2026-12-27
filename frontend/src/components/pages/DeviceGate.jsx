@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { motion, useReducedMotion } from "motion/react";
 import { Check, CircleAlert, Copy, Download } from "lucide-react";
-import { DeviceContext, DeviceError, deviceManager } from "../../crypto/index.js";
+import { DeviceContext, DeviceError, deviceManager, onDeviceEvent } from "../../crypto/index.js";
 
 const API_URL = `${import.meta.env.VITE_API_URL || "http://localhost:5001"}/api`;
 
@@ -380,11 +380,45 @@ const FailedStep = ({ error, onRetry, onLogout }) => {
   );
 };
 
+const RemovedStep = ({ onLogin }) => (
+  <Shell title="This device was removed from your account">
+    <p role="alert" className="mt-2 text-body text-fg-muted">
+      Its encryption keys and chat history have been erased from this browser.
+    </p>
+    <button type="button" onClick={onLogin} className={`${primaryButton} mt-6 w-full`}>
+      Log in
+    </button>
+  </Shell>
+);
+
 const DeviceGate = ({ children }) => {
   const navigate = useNavigate();
   const [token] = useState(() => localStorage.getItem("token"));
   const [view, setView] = useState(CHECKING);
   const [attempt, setAttempt] = useState(0);
+  const deviceIdRef = useRef(null);
+  const removingRef = useRef(false);
+
+  useEffect(() => {
+    deviceIdRef.current = view.ctx?.deviceId || null;
+  }, [view]);
+
+  useEffect(() => {
+    if (!token) return undefined;
+    return onDeviceEvent("removed", async ({ deviceId }) => {
+      if (removingRef.current) return;
+      if (deviceId && deviceIdRef.current && deviceId !== deviceIdRef.current) return;
+      removingRef.current = true;
+      try {
+        await deviceManager.handleRemoved(token, deviceId || deviceIdRef.current);
+        if (localStorage.getItem("token") === token) localStorage.removeItem("token");
+        setView({ name: "removed" });
+      } catch (error) {
+        removingRef.current = false;
+        setView({ name: "failed", error });
+      }
+    });
+  }, [token]);
 
   const logout = async () => {
     await fetch(`${API_URL}/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
@@ -412,7 +446,7 @@ const DeviceGate = ({ children }) => {
         if (!cancelled) show(ctx);
       })
       .catch((error) => {
-        if (!cancelled) setView({ name: "failed", error });
+        if (!cancelled && !removingRef.current) setView({ name: "failed", error });
       });
     return () => {
       cancelled = true;
@@ -447,6 +481,8 @@ const DeviceGate = ({ children }) => {
       );
     case "promote":
       return <PromoteStep ctx={view.ctx} token={token} onDone={show} />;
+    case "removed":
+      return <RemovedStep onLogin={() => navigate("/login", { replace: true })} />;
     case "failed":
       return <FailedStep error={view.error} onRetry={retry} onLogout={logout} />;
     default:

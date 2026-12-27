@@ -8,6 +8,7 @@ const findUserByEclipseId = require('../utils/findUserByEclipseId');
 const { getSocketIO } = require('../socket/socketHandler');
 const { isKey, isSig, verifyEd25519, devicePayload, bindPayload, promotePayload, allow } = require('../utils/e2eeCrypto');
 const { revokeDevices } = require('../utils/e2eeSessions');
+const { notifyContacts } = require('../utils/e2eeNotify');
 
 const MAX_LIVE_DEVICES = 5;
 const MAX_PENDING_DEVICES = 3;
@@ -71,6 +72,15 @@ const registerDevice = async (req, res) => {
       expiresAt: new Date(Date.now() + PENDING_TTL_MS)
     });
     await bindToken(req, device.deviceId);
+
+    const io = getSocketIO();
+    if (io) {
+      io.to(`user_${req.user.eclipseId}`).emit('device_link_requested', {
+        deviceId: device.deviceId,
+        name: device.name,
+        createdAt: device.createdAt
+      });
+    }
 
     res.status(201).json({
       type: 'success',
@@ -169,6 +179,7 @@ const approveDevice = async (req, res) => {
     if (!activated) return fail(res, 409, 'device_not_pending', 'Device is no longer pending');
 
     emitDevicesChanged(req.user, 'approved');
+    await notifyContacts(req.user);
     res.json({ type: 'success', device: publicDevice(activated, req.deviceId) });
   } catch (error) {
     console.error('Error approving device:', error);

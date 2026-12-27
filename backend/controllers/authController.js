@@ -248,8 +248,8 @@ const logoutAll = async (req, res) => {
     if (plan.error) return res.status(plan.error.status).json(plan.error.body);
 
     req.user.tokens = plan.keepTokens.filter((t) => t.token !== req.token);
-    await req.user.save();
     await revokeDevices(req.user, plan.revokeIds);
+    await req.user.save();
     
     res.json({ message: 'Logged out from all devices successfully' });
   } catch (error) {
@@ -268,4 +268,4 @@ module.exports = {
   signin,
   logout,
   logoutAll
-}
+}

@@ -492,12 +492,12 @@ const terminateSession = async (req, res) => {
 
         const removedDeviceId = sessionExists.deviceId;
         user.tokens = user.tokens.filter(tokenObj => tokenObj._id.toString() !== sessionId);
-        await user.save();
 
         // Ending a device's last session unlinks the device itself.
         if (removedDeviceId && !user.tokens.some(t => t.deviceId === removedDeviceId)) {
             await revokeDevices(user, [removedDeviceId]);
         }
+        await user.save();
 
         res.status(200).json({ 
             message: 'Session terminated successfully'
@@ -525,8 +525,8 @@ const terminateAllOtherSessions = async (req, res) => {
             return res.status(plan.error.status).json(plan.error.body);
         }
         user.tokens = plan.keepTokens;
-        await user.save();
         await revokeDevices(user, plan.revokeIds);
+        await user.save();
 
         res.status(200).json({ 
             message: plan.skippedPrimary
@@ -586,4 +586,4 @@ module.exports = {
     terminateSession,
     terminateAllOtherSessions,
     getSessionInfo
-};
+};

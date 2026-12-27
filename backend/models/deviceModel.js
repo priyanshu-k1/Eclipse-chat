@@ -35,6 +35,7 @@ const deviceSchema = new mongoose.Schema(
     approvedAt: Date,
     revokedAt: Date,
     lastSeenAt: Date,
+    revokedTokenHashes: { type: [String], default: undefined, select: false },
     expiresAt: {
       type: Date,
       index: { expires: 0 }

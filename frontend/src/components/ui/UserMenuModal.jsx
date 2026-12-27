@@ -102,7 +102,7 @@ const GROUPS = [
   }
 ];
 
-const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAccount }) => {
+const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAccount, initialView = "home" }) => {
   const [view, setView] = useState("home");
   const titleId = useId();
   const closeRef = useRef(null);
@@ -113,7 +113,7 @@ const UserMenuModal = ({ isOpen, onClose, user: propUser, onLogout, onDeleteAcco
 
   if (wasOpen !== isOpen) {
     setWasOpen(isOpen);
-    setView("home");
+    setView(isOpen ? initialView : "home");
   }
 
   const historyDepth = !isOpen ? 0 : view === "home" ? 1 : 2;
