@@ -5,13 +5,42 @@ import ResetKeysForm from "./ResetKeysForm";
 
 const POLL_MS = 5000;
 
-const iconFor = (name) => (/iphone|ipad|ios|android|phone|mobile/i.test(name || "") ? Smartphone : Laptop);
+const buttonBase =
+  "inline-flex h-9 min-w-0 shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-md px-3.5 text-label transition-colors duration-[var(--dur-fast)] ease-enter disabled:pointer-events-none disabled:opacity-40 [@media(pointer:coarse)]:h-11";
+
+const primaryButton = `${buttonBase} bg-accent-solid text-on-accent hover:bg-accent-solid-hover active:bg-accent-solid-hover`;
+
+const secondaryButton = `${buttonBase} bg-selected text-fg hover:bg-[color-mix(in_oklab,var(--selected)_90%,var(--text)_10%)]`;
+
+const ghostButton = `${buttonBase} text-fg-muted hover:bg-selected hover:text-fg active:bg-selected active:text-fg`;
+
+const outlineButton = `${buttonBase} border border-control text-fg hover:bg-selected active:bg-selected`;
+
+const card = "rounded-lg border border-line bg-surface";
+
+const isPhone = (name) => /iphone|ipad|ios|android|phone|mobile/i.test(name || "");
 
 const lastActive = (value) => {
   if (!value) return null;
   const date = new Date(value);
   return `Last active ${date.toLocaleDateString(undefined, { day: "numeric", month: "short" })}, ${date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
 };
+
+const SectionTitle = ({ children }) => <h3 className="mb-2 px-1 text-caption font-medium text-fg-muted">{children}</h3>;
+
+const DeviceIcon = ({ name }) => (
+  <span className="grid size-10 shrink-0 place-items-center rounded-md bg-selected text-fg-muted">
+    {isPhone(name) ? (
+      <Smartphone size={20} strokeWidth={1.5} aria-hidden="true" />
+    ) : (
+      <Laptop size={20} strokeWidth={1.5} aria-hidden="true" />
+    )}
+  </span>
+);
+
+const Tag = ({ children }) => (
+  <span className="shrink-0 rounded-sm bg-accent-soft px-1.5 py-0.5 text-micro font-medium text-accent-text">{children}</span>
+);
 
 const DevicesPanel = ({ isOpen }) => {
   const [data, setData] = useState(null);
@@ -119,37 +148,43 @@ const DevicesPanel = ({ isOpen }) => {
     .sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent) || Number(b.isPrimary) - Number(a.isPrimary));
 
   return (
-    <div className="space-y-6 p-6">
+    <div className="@container mx-auto w-full max-w-2xl space-y-8 p-4 sm:p-6">
       <p className="text-body text-fg-muted">
         Each device below holds its own encryption keys and can read your messages.
       </p>
 
       {notice && (
-        <p role="status" className="rounded-lg bg-success-soft p-3 text-caption">
+        <p role="status" className="flex items-start gap-2 rounded-md bg-hover p-3 text-caption text-fg">
+          <Check size={16} strokeWidth={1.5} className="shrink-0 text-accent" aria-hidden="true" />
           {notice}
         </p>
       )}
       {error && (
-        <div role="alert" className="flex items-center justify-between gap-3 rounded-lg bg-danger-soft p-3 text-caption">
-          {error}
-          <button type="button" className="btn btn-ghost btn-sm" onClick={load}>
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-md bg-danger-soft p-3 text-caption text-fg">
+          <CircleAlert size={16} strokeWidth={1.5} className="shrink-0 text-danger" aria-hidden="true" />
+          <span className="min-w-0 flex-1">{error}</span>
+          <button type="button" className={ghostButton} onClick={load}>
             Try again
           </button>
         </div>
       )}
 
       {loading ? (
-        [0, 1].map((i) => <div key={i} className="skeleton h-16" />)
+        <div className="space-y-2">
+          {[0, 1].map((i) => (
+            <div key={i} className="skeleton h-16" />
+          ))}
+        </div>
       ) : (
         <>
           {incoming && (
-            <section aria-label="Primary device request" className="rounded-xl border border-line bg-surface p-4">
-              <p className="text-caption text-fg-muted">
+            <section aria-label="Primary device request" className={`${card} flex flex-col gap-3 p-4 @md:flex-row @md:items-center`}>
+              <p className="min-w-0 flex-1 text-caption text-fg-muted">
                 Your primary device wants to make this device primary. Accept only if you started this.
               </p>
               <button
                 type="button"
-                className="mt-3 w-full rounded-2xl bg-accent py-2"
+                className={primaryButton}
                 disabled={busyId === incoming.deviceId}
                 onClick={() => act(incoming.deviceId, () => deviceManager.acceptHandover(token()), "This is now your primary device.")}
               >
@@ -160,122 +195,135 @@ const DevicesPanel = ({ isOpen }) => {
 
           {pending.length > 0 && (
             <section aria-label="Devices waiting for approval" className="space-y-3">
-              <h3 className="settings-title px-2 text-caption! font-medium! text-fg-muted">Waiting for approval</h3>
-              {pending.map((device) => {
-                const Icon = iconFor(device.name);
-                return (
-                  <div key={device.deviceId} className="rounded-xl border border-line bg-surface p-4">
-                    <div className="flex items-center gap-3">
-                      <Icon size={20} strokeWidth={1.5} className="shrink-0 text-fg-muted" aria-hidden="true" />
-                      <p className="min-w-0 flex-1 truncate text-label">{device.name || "New device"}</p>
-                    </div>
-                    <p className="mt-3 text-caption text-fg-muted">
-                      {data.canApprove
-                        ? "Approve only if this code matches the one on the new device. If it doesn't, remove it."
-                        : "Approve this from your primary device, or use your recovery code on the new device."}
-                    </p>
-                    <p className="mt-2 rounded-lg bg-selected p-3 text-center font-mono text-[18px] leading-7 tracking-widest" aria-label="Safety code">
-                      {device.safety}
-                    </p>
-                    <div className="mt-3 flex gap-2">
-                      {data.canApprove && (
-                        <button
-                          type="button"
-                          className="flex-1 bg-accent rounded-2xl py-2 hover:bg-accent/80 disabled:bg-accent-muted disabled:text-fg-muted"
-                          disabled={busyId === device.deviceId}
-                          onClick={() => act(device.deviceId, () => deviceManager.approveDevice(token(), device), "Device approved.")}
-                        >
-                          Approve
-                        </button>
-                      )}
+              <SectionTitle>Waiting for approval</SectionTitle>
+              {pending.map((device) => (
+                <div key={device.deviceId} className={`${card} p-4`}>
+                  <div className="flex items-center gap-3">
+                    <DeviceIcon name={device.name} />
+                    <p className="min-w-0 flex-1 truncate text-label text-fg">{device.name || "New device"}</p>
+                  </div>
+                  <p className="mt-3 text-caption text-fg-muted">
+                    {data.canApprove
+                      ? "Approve only if this code matches the one on the new device. If it doesn't, remove it."
+                      : "Approve this from your primary device, or use your recovery code on the new device."}
+                  </p>
+                  <p
+                    className="mt-3 wrap-break-word rounded-md bg-bg p-4 text-center font-mono text-base leading-7 tracking-wider text-fg @sm:text-lg @sm:tracking-widest"
+                    aria-label={`Safety code ${device.safety}`}
+                  >
+                    {device.safety}
+                  </p>
+                  <div className="mt-3 grid grid-cols-2 gap-2 @md:flex @md:justify-end">
+                    <button
+                      type="button"
+                      className={`${outlineButton} ${data.canApprove ? "" : "col-span-2"}`}
+                      disabled={busyId === device.deviceId}
+                      onClick={() => act(device.deviceId, () => deviceManager.removeDevice(token(), device.deviceId), "Device removed.")}
+                    >
+                      Remove
+                    </button>
+                    {data.canApprove && (
                       <button
                         type="button"
-                        className="flex-1 bg-danger rounded-2xl py-2 text-center hover:bg-danger/80 disabled:bg-danger-muted disabled:text-fg-muted"
+                        className={primaryButton}
                         disabled={busyId === device.deviceId}
-                        onClick={() => act(device.deviceId, () => deviceManager.removeDevice(token(), device.deviceId), "Device removed.")}
+                        onClick={() => act(device.deviceId, () => deviceManager.approveDevice(token(), device), "Device approved.")}
                       >
-                        Remove
+                        Approve
                       </button>
-                    </div>
+                    )}
                   </div>
-                );
-              })}
+                </div>
+              ))}
             </section>
           )}
 
           <section aria-label="Linked devices">
-            <h3 className="settings-title px-2 text-caption! font-medium! text-fg-muted">Linked devices</h3>
+            <SectionTitle>Linked devices</SectionTitle>
             {linked.length === 0 ? (
-              <p className="py-6 text-center text-fg-muted">No linked devices.</p>
+              <p className={`${card} py-8 text-center text-body text-fg-muted`}>No linked devices.</p>
             ) : (
-              <ul className="settings-group">
+              <ul className={`${card} divide-y divide-line`}>
                 {linked.map((device) => {
-                  const Icon = iconFor(device.name);
                   const removable = !device.isCurrent && !device.isPrimary;
+                  const canPromote = canSaveCode && removable;
                   return (
-                    <li key={device.deviceId} className="settings-row flex-wrap">
-                      <Icon size={20} strokeWidth={1.5} className="shrink-0 text-fg-muted" aria-hidden="true" />
-                      <div className="min-w-0 flex-1">
-                        <p className="settings-row-title truncate">{device.name || "Unknown device"}</p>
-                        <p className="settings-row-desc">
-                          {[device.isPrimary && "Primary", device.isCurrent ? "This device" : lastActive(device.lastSeenAt)].filter(Boolean).join(" \u00b7 ") ||
-                            "Linked"}
-                        </p>
+                    <li key={device.deviceId} className="p-4">
+                      <div className="flex flex-col gap-3 @lg:flex-row @lg:items-center">
+                        <div className="flex min-w-0 flex-1 items-center gap-3">
+                          <DeviceIcon name={device.name} />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                              <p className="min-w-0 max-w-full truncate text-label text-fg" title={device.name}>
+                                {device.name || "Unknown device"}
+                              </p>
+                              {device.isPrimary && <Tag>Primary</Tag>}
+                            </div>
+                            <p className="text-caption text-fg-muted">
+                              {device.isCurrent ? "This device" : lastActive(device.lastSeenAt) || "Linked"}
+                            </p>
+                            <p className="font-mono text-mono text-fg-subtle">{String(device.deviceId).slice(0, 8)}</p>
+                          </div>
+                        </div>
+                        {removable && (
+                          <div className="flex flex-wrap justify-end gap-2">
+                            {confirmId === device.deviceId ? (
+                              <>
+                                <button type="button" className={ghostButton} onClick={() => setConfirmId(null)}>
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  className={outlineButton}
+                                  disabled={busyId === device.deviceId}
+                                  onClick={() => act(device.deviceId, () => deviceManager.removeDevice(token(), device.deviceId), "Device removed.")}
+                                >
+                                  Confirm removal
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                {canPromote && (
+                                  <button type="button" className={secondaryButton} onClick={() => setHandover({ id: device.deviceId, password: "" })}>
+                                    Make primary
+                                  </button>
+                                )}
+                                <button type="button" className={ghostButton} onClick={() => setConfirmId(device.deviceId)}>
+                                  Remove
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        )}
                       </div>
-                      {canSaveCode && !device.isCurrent && !device.isPrimary && (
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          onClick={() => setHandover({ id: device.deviceId, password: "" })}
-                        >
-                          Make primary
-                        </button>
-                      )}
-                      {removable &&
-                        (confirmId === device.deviceId ? (
-                          <span className="flex gap-1">
-                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmId(null)}>
-                              Cancel
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-sm"
-                              disabled={busyId === device.deviceId}
-                              onClick={() => act(device.deviceId, () => deviceManager.removeDevice(token(), device.deviceId), "Device removed.")}
-                            >
-                              Remove
-                            </button>
-                          </span>
-                        ) : (
-                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmId(device.deviceId)}>
-                            Remove
-                          </button>
-                        ))}
                       {canSaveCode && handover?.id === device.deviceId && (
-                        <div className="mt-2 w-full">
+                        <form
+                          className="mt-4 border-t border-line pt-4"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            if (handover.password && busyId !== device.deviceId) sendHandover(device);
+                          }}
+                        >
+                          <label className="field-label" htmlFor={`handover-${device.deviceId}`}>
+                            Account password
+                          </label>
                           <input
+                            id={`handover-${device.deviceId}`}
                             type="password"
                             autoComplete="current-password"
-                            aria-label="Account password"
-                            placeholder="Account password"
-                            className="input input-sm w-full"
+                            className="field select-text! max-md:text-base"
                             value={handover.password}
                             onChange={(e) => setHandover({ id: device.deviceId, password: e.target.value })}
                           />
-                          <div className="mt-2 flex gap-2">
-                            <button type="button" className="btn btn-ghost btn-sm flex-1" onClick={() => setHandover(null)}>
+                          <div className="mt-3 flex justify-end gap-2">
+                            <button type="button" className={ghostButton} onClick={() => setHandover(null)}>
                               Cancel
                             </button>
-                            <button
-                              type="button"
-                              className="btn btn-sm flex-1 border-0 bg-accent"
-                              disabled={!handover.password || busyId === device.deviceId}
-                              onClick={() => sendHandover(device)}
-                            >
+                            <button type="submit" className={primaryButton} disabled={!handover.password || busyId === device.deviceId}>
                               Continue
                             </button>
                           </div>
-                        </div>
+                        </form>
                       )}
                     </li>
                   );
@@ -285,20 +333,20 @@ const DevicesPanel = ({ isOpen }) => {
           </section>
 
           {promotable && !incoming && (
-            <section aria-label="Primary device" className="rounded-xl border border-line bg-surface p-4">
+            <section aria-label="Primary device" className={`${card} flex flex-col gap-3 p-4`}>
               <p className="text-caption text-fg-muted">
                 Make this your primary device. It will manage your recovery code, and your current primary becomes a
                 normal linked device that can be removed.
               </p>
-              <div className="mt-3 flex gap-2">
+              <div className="flex justify-end gap-2">
                 {confirmId === "promote" && (
-                  <button type="button" className="btn btn-ghost btn-sm flex-1" onClick={() => setConfirmId(null)}>
+                  <button type="button" className={ghostButton} onClick={() => setConfirmId(null)}>
                     Cancel
                   </button>
                 )}
                 <button
                   type="button"
-                  className="bg-accent p-1.5 rounded-2xl flex-1"
+                  className={confirmId === "promote" ? primaryButton : secondaryButton}
                   disabled={busyId === promotable.deviceId}
                   onClick={() => {
                     if (confirmId !== "promote") return setConfirmId("promote");
@@ -312,23 +360,23 @@ const DevicesPanel = ({ isOpen }) => {
           )}
 
           <section aria-label="Recovery code">
-            <h3 className="settings-title px-2 text-caption! font-medium! text-fg-muted">Recovery code</h3>
+            <SectionTitle>Recovery code</SectionTitle>
             {recovery ? (
-              <div className="rounded-xl border border-line bg-surface p-4">
+              <div className={`${card} p-4`}>
                 <p className="text-caption text-fg-muted">
                   Save this new code before continuing. Once you save it, your previous recovery code stops working.
                 </p>
-                <p className="mt-3 select-all break-all rounded-lg bg-selected p-3 text-center font-mono text-[16px] leading-7 tracking-wider">
+                <p className="mt-3 select-all! break-all rounded-md bg-bg p-4 text-center font-mono text-base leading-7 tracking-wider text-fg">
                   {recovery.code}
                 </p>
-                <button type="button" className="btn btn-sm mt-2 w-full" onClick={copyCode}>
+                <button type="button" className={`${secondaryButton} mt-2 w-full`} onClick={copyCode}>
                   {recovery.copied ? <Check size={16} strokeWidth={1.5} aria-hidden="true" /> : <Copy size={16} strokeWidth={1.5} aria-hidden="true" />}
                   {recovery.copied ? "Copied" : "Copy"}
                 </button>
-                <label className="mt-3 flex cursor-pointer items-start gap-3 text-body">
+                <label className="mt-4 flex cursor-pointer items-start gap-3 text-body text-fg">
                   <input
                     type="checkbox"
-                    className="checkbox checkbox-sm mt-0.5"
+                    className="mt-0.5 size-4 shrink-0 cursor-pointer accent-accent-solid"
                     checked={recovery.saved}
                     disabled={recovery.busy}
                     onChange={(e) => setRecovery((r) => ({ ...r, saved: e.target.checked }))}
@@ -337,65 +385,72 @@ const DevicesPanel = ({ isOpen }) => {
                 </label>
                 {recovery.error && (
                   <p role="alert" className="mt-3 flex items-start gap-2 text-caption text-danger">
-                    <CircleAlert size={14} strokeWidth={1.5} className="mt-0.5 shrink-0" aria-hidden="true" />
+                    <CircleAlert size={16} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
                     {recovery.error}
                   </p>
                 )}
-                <div className="mt-3 flex gap-2">
-                  <button type="button" className="btn btn-ghost btn-sm flex-1" disabled={recovery.busy} onClick={() => setRecovery(null)}>
+                <div className="mt-4 flex justify-end gap-2">
+                  <button type="button" className={ghostButton} disabled={recovery.busy} onClick={() => setRecovery(null)}>
                     Cancel
                   </button>
-                  <button type="button" className="btn btn-sm flex-1" disabled={!recovery.saved || recovery.busy} onClick={saveRecovery}>
+                  <button type="button" className={primaryButton} disabled={!recovery.saved || recovery.busy} onClick={saveRecovery}>
                     {recovery.busy ? "Saving\u2026" : "Save new code"}
                   </button>
                 </div>
               </div>
             ) : (
-              <div className="settings-group">
-                <div className="settings-row">
-                  <KeyRound size={20} strokeWidth={1.5} className="shrink-0 text-fg-muted" aria-hidden="true" />
-                  <div className="min-w-0 flex-1">
-                    <p className="settings-row-title">Recovery code</p>
-                    <p className="settings-row-desc">
-                      {canSaveCode
-                        ? "Restores your keys if you lose all your devices."
-                        : "Recovery codes are created on your primary device."}
-                    </p>
-                  </div>
-                  {canSaveCode && (
-                    <button type="button" className="btn btn-sm" onClick={startRecovery}>
-                      New code
-                    </button>
-                  )}
+              <div className={`${card} flex flex-col gap-3 p-4 @md:flex-row @md:items-center`}>
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-md bg-selected text-fg-muted">
+                    <KeyRound size={20} strokeWidth={1.5} aria-hidden="true" />
+                  </span>
+                  <p className="min-w-0 text-caption text-fg-muted">
+                    {canSaveCode
+                      ? "Restores your keys if you lose all your devices."
+                      : "Recovery codes are created on your primary device."}
+                  </p>
                 </div>
+                {canSaveCode && (
+                  <button type="button" className={secondaryButton} onClick={startRecovery}>
+                    New code
+                  </button>
+                )}
               </div>
             )}
           </section>
 
           {canSaveCode && (
-            <section aria-label="Security keys" className="rounded-xl border border-line bg-surface p-4">
-              <p className="text-caption text-fg-muted">Lost a device, or had one stolen? Replace your security keys.</p>
-              {replacing ? (
-                <ResetKeysForm
-                  mode="rotate"
-                  devices={linked.filter((d) => !d.isCurrent)}
-                  onCancel={() => setReplacing(false)}
-                  onDone={() => {
-                    setReplacing(false);
-                    setNotice("Security keys replaced. Approve your other devices when they appear here.");
-                    load();
-                  }}
-                />
-              ) : (
-                <button type="button" className="btn btn-sm mt-3 w-full" onClick={() => setReplacing(true)}>
-                  Replace keys
-                </button>
-              )}
+            <section aria-label="Security keys">
+              <SectionTitle>Security keys</SectionTitle>
+              <div className={`${card} p-4`}>
+                <div className="flex flex-col gap-3 @md:flex-row @md:items-center">
+                  <p className="min-w-0 flex-1 text-caption text-fg-muted">
+                    Lost a device, or had one stolen? Replace your security keys.
+                  </p>
+                  {!replacing && (
+                    <button type="button" className={outlineButton} onClick={() => setReplacing(true)}>
+                      Replace keys
+                    </button>
+                  )}
+                </div>
+                {replacing && (
+                  <ResetKeysForm
+                    mode="rotate"
+                    devices={linked.filter((d) => !d.isCurrent)}
+                    onCancel={() => setReplacing(false)}
+                    onDone={() => {
+                      setReplacing(false);
+                      setNotice("Security keys replaced. Approve your other devices when they appear here.");
+                      load();
+                    }}
+                  />
+                )}
+              </div>
             </section>
           )}
 
           <p className="flex items-start gap-2 text-caption text-fg-subtle">
-            <ShieldCheck size={14} strokeWidth={1.5} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <ShieldCheck size={16} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
             Logging out keeps this device's keys. Removing a device deletes its keys for good.
           </p>
         </>
