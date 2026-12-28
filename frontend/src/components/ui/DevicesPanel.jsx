@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Check, CircleAlert, Copy, KeyRound, Laptop, ShieldCheck, Smartphone } from "lucide-react";
+import { Check, ChevronDown, CircleAlert, Copy, KeyRound, Laptop, ShieldCheck, Smartphone } from "lucide-react";
 import { deviceManager, onDeviceEvent } from "../../crypto/index.js";
 import ResetKeysForm from "./ResetKeysForm";
 
@@ -52,6 +52,7 @@ const DevicesPanel = ({ isOpen }) => {
   const [recovery, setRecovery] = useState(null);
   const [handover, setHandover] = useState(null);
   const [replacing, setReplacing] = useState(false);
+  const [openId, setOpenId] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -115,6 +116,12 @@ const DevicesPanel = ({ isOpen }) => {
       `Now open Devices on ${device.name || "that device"} and accept within 10 minutes.`
     );
 
+  const toggleDevice = (id) => {
+    setOpenId((current) => (current === id ? null : id));
+    setConfirmId(null);
+    setHandover(null);
+  };
+
   const startRecovery = () => {
     setNotice("");
     setRecovery({ code: deviceManager.newRecoveryCode(), saved: false, busy: false, error: "", copied: false });
@@ -148,7 +155,7 @@ const DevicesPanel = ({ isOpen }) => {
     .sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent) || Number(b.isPrimary) - Number(a.isPrimary));
 
   return (
-    <div className="@container mx-auto w-full max-w-2xl space-y-8 p-4 sm:p-6">
+    <div className="@container mx-auto w-full max-w-2xl space-y-6 p-4 sm:p-6">
       <p className="text-body text-fg-muted">
         Each device below holds its own encryption keys and can read your messages.
       </p>
@@ -243,32 +250,53 @@ const DevicesPanel = ({ isOpen }) => {
             {linked.length === 0 ? (
               <p className={`${card} py-8 text-center text-body text-fg-muted`}>No linked devices.</p>
             ) : (
-              <ul className={`${card} divide-y divide-line`}>
+              <ul className={`${card} divide-y divide-line overflow-hidden`}>
                 {linked.map((device) => {
                   const removable = !device.isCurrent && !device.isPrimary;
-                  const canPromote = canSaveCode && removable;
+                  const open = removable && openId === device.deviceId;
+                  const shortId = String(device.deviceId).slice(0, 8);
+                  const status = device.isCurrent ? "This device" : lastActive(device.lastSeenAt) || "Linked";
+                  const summary = (
+                    <>
+                      <DeviceIcon name={device.name} />
+                      <span className="block min-w-0 flex-1">
+                        <span className="flex items-center gap-2">
+                          <span className="truncate text-label text-fg">{device.name || "Unknown device"}</span>
+                          {device.isPrimary && <Tag>Primary</Tag>}
+                        </span>
+                        <span className="block text-caption text-fg-muted">{status}</span>
+                      </span>
+                    </>
+                  );
                   return (
-                    <li key={device.deviceId} className="p-4">
-                      <div className="flex flex-col gap-3 @lg:flex-row @lg:items-center">
-                        <div className="flex min-w-0 flex-1 items-center gap-3">
-                          <DeviceIcon name={device.name} />
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                              <p className="min-w-0 max-w-full truncate text-label text-fg" title={device.name}>
-                                {device.name || "Unknown device"}
-                              </p>
-                              {device.isPrimary && <Tag>Primary</Tag>}
-                            </div>
-                            <p className="text-caption text-fg-muted">
-                              {device.isCurrent ? "This device" : lastActive(device.lastSeenAt) || "Linked"}
-                            </p>
-                            <p className="font-mono text-mono text-fg-subtle">{String(device.deviceId).slice(0, 8)}</p>
-                          </div>
-                        </div>
-                        {removable && (
-                          <div className="flex flex-wrap justify-end gap-2">
-                            {confirmId === device.deviceId ? (
-                              <>
+                    <li key={device.deviceId}>
+                      {removable ? (
+                        <button
+                          type="button"
+                          className="flex min-h-16 w-full cursor-pointer items-center gap-3 px-3 py-2.5 text-left transition-colors duration-(--dur-fast) ease-enter hover:bg-hover focus-visible:-outline-offset-2"
+                          aria-expanded={open}
+                          onClick={() => toggleDevice(device.deviceId)}
+                        >
+                          {summary}
+                          <ChevronDown
+                            size={16}
+                            strokeWidth={1.5}
+                            className={`shrink-0 text-fg-subtle transition-transform duration-(--dur-base) ease-enter ${open ? "rotate-180" : ""}`}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      ) : (
+                        <div className="flex min-h-16 items-center gap-3 px-3 py-2.5">{summary}</div>
+                      )}
+                      {open && (
+                        <div className="anim-menu px-3 pb-3">
+                          <p className="mb-3 text-caption text-fg-muted">
+                            Device ID <span className="font-mono text-mono">{shortId}</span>
+                          </p>
+                          {confirmId === device.deviceId ? (
+                            <>
+                              <p className="mb-3 text-caption text-fg">Remove this device? Its keys will be deleted for good.</p>
+                              <div className="grid grid-cols-2 gap-2 @md:flex @md:justify-end">
                                 <button type="button" className={ghostButton} onClick={() => setConfirmId(null)}>
                                   Cancel
                                 </button>
@@ -278,52 +306,50 @@ const DevicesPanel = ({ isOpen }) => {
                                   disabled={busyId === device.deviceId}
                                   onClick={() => act(device.deviceId, () => deviceManager.removeDevice(token(), device.deviceId), "Device removed.")}
                                 >
-                                  Confirm removal
-                                </button>
-                              </>
-                            ) : (
-                              <>
-                                {canPromote && (
-                                  <button type="button" className={secondaryButton} onClick={() => setHandover({ id: device.deviceId, password: "" })}>
-                                    Make primary
-                                  </button>
-                                )}
-                                <button type="button" className={ghostButton} onClick={() => setConfirmId(device.deviceId)}>
                                   Remove
                                 </button>
-                              </>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                      {canSaveCode && handover?.id === device.deviceId && (
-                        <form
-                          className="mt-4 border-t border-line pt-4"
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            if (handover.password && busyId !== device.deviceId) sendHandover(device);
-                          }}
-                        >
-                          <label className="field-label" htmlFor={`handover-${device.deviceId}`}>
-                            Account password
-                          </label>
-                          <input
-                            id={`handover-${device.deviceId}`}
-                            type="password"
-                            autoComplete="current-password"
-                            className="field select-text! max-md:text-base"
-                            value={handover.password}
-                            onChange={(e) => setHandover({ id: device.deviceId, password: e.target.value })}
-                          />
-                          <div className="mt-3 flex justify-end gap-2">
-                            <button type="button" className={ghostButton} onClick={() => setHandover(null)}>
-                              Cancel
-                            </button>
-                            <button type="submit" className={primaryButton} disabled={!handover.password || busyId === device.deviceId}>
-                              Continue
-                            </button>
-                          </div>
-                        </form>
+                              </div>
+                            </>
+                          ) : canSaveCode && handover?.id === device.deviceId ? (
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                if (handover.password && busyId !== device.deviceId) sendHandover(device);
+                              }}
+                            >
+                              <label className="field-label" htmlFor={`handover-${device.deviceId}`}>
+                                Account password
+                              </label>
+                              <input
+                                id={`handover-${device.deviceId}`}
+                                type="password"
+                                autoComplete="current-password"
+                                className="field select-text! max-md:text-base"
+                                value={handover.password}
+                                onChange={(e) => setHandover({ id: device.deviceId, password: e.target.value })}
+                              />
+                              <div className="mt-3 grid grid-cols-2 gap-2 @md:flex @md:justify-end">
+                                <button type="button" className={ghostButton} onClick={() => setHandover(null)}>
+                                  Cancel
+                                </button>
+                                <button type="submit" className={primaryButton} disabled={!handover.password || busyId === device.deviceId}>
+                                  Continue
+                                </button>
+                              </div>
+                            </form>
+                          ) : (
+                            <div className="grid auto-cols-fr grid-flow-col gap-2 @md:flex @md:justify-end">
+                              {canSaveCode && (
+                                <button type="button" className={secondaryButton} onClick={() => setHandover({ id: device.deviceId, password: "" })}>
+                                  Make primary
+                                </button>
+                              )}
+                              <button type="button" className={outlineButton} onClick={() => setConfirmId(device.deviceId)}>
+                                Remove
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       )}
                     </li>
                   );
