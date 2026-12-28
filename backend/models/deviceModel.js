@@ -35,6 +35,13 @@ const deviceSchema = new mongoose.Schema(
     approvedAt: Date,
     revokedAt: Date,
     lastSeenAt: Date,
+    handover: {
+      type: new mongoose.Schema({ fromDeviceId: String, kind: Number, body: String, expiresAt: Date }, { _id: false }),
+      default: undefined
+    },
+    dropRoot: { type: Boolean, default: false },
+    reapproval: { type: Boolean, default: false },
+    reapproveUntil: Date,
     revokedTokenHashes: { type: [String], default: undefined, select: false },
     expiresAt: {
       type: Date,

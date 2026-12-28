@@ -70,7 +70,26 @@ export const createDeviceManager = ({
     hasRoot
   });
 
+  const releaseRoot = async (api, userId, current) => {
+    if (!current?.dropRoot || current.isPrimary) return;
+    await crypto.dropRoot(userId);
+    await api.rootDropped();
+  };
+
   const resolve = async (api, userId, eclipseId, list, current) => {
+    if (current.status === 'active') {
+      await releaseRoot(api, userId, current);
+      const adopted = list.rootKey && (await crypto.adoptRoot(userId, list.rootKey));
+      const approved = list.rootKey && (await crypto.takeAwaiting(userId, list.rootKey));
+      if (eclipseId && (adopted || approved)) {
+        await crypto.pinTrust(userId, eclipseId, {
+          rootKey: list.rootKey,
+          rootKeyVersion: list.rootKeyVersion || 0,
+          peerUserId: userId,
+          verified: true
+        });
+      }
+    }
     const local = await crypto.getLocal(userId);
     if (local.deviceId !== current.deviceId) {
       throw new DeviceError(
@@ -102,6 +121,10 @@ export const createDeviceManager = ({
       await crypto.createRoot(userId);
       return { phase: 'first_device', userId, deviceId: current.deviceId, recoveryCode: generateRecoveryCode() };
     }
+
+    if (local.hasRoot && local.rootKey !== list.rootKey) await crypto.dropRoot(userId);
+    await crypto.setAwaiting(userId, list.rootKey);
+    await api.rerequest();
 
     return {
       phase: 'awaiting_approval',
@@ -249,7 +272,9 @@ export const createDeviceManager = ({
   const listDevices = async (token) => {
     const { userId } = parseToken(token);
     const api = apiFor(token);
-    const [list, local] = await Promise.all([api.list(), crypto.getLocal(userId)]);
+    const list = await api.list();
+    await releaseRoot(api, userId, list.devices.find((d) => d.isCurrent));
+    const local = await crypto.getLocal(userId);
     const canApprove = local.hasRoot && local.rootKey === list.rootKey;
     const root = local.hasRoot ? local.rootKey : list.rootKey;
     const devices = await Promise.all(
@@ -275,6 +300,77 @@ export const createDeviceManager = ({
     const { userId } = parseToken(token);
     const rootSignature = await crypto.signWithRoot(userId, promotePayload(userId, deviceId, token));
     await apiFor(token).promote(deviceId, { rootSignature });
+  };
+
+  const handoverPrimary = async (token, device, password) => {
+    const { userId, eclipseId } = parseToken(token);
+    const api = apiFor(token);
+    const have = await crypto.sessionsFor(userId, [device.deviceId]);
+    let key = null;
+    if (!have.length) {
+      const bundle = await api.bundle(eclipseId, [device.deviceId]);
+      const claimed = bundle.devices.find((d) => d.deviceId === device.deviceId);
+      key = claimed?.oneTimeKey?.key || claimed?.fallbackKey?.key || null;
+    }
+    const { kind, body } = await crypto.sealRoot(userId, {
+      deviceId: device.deviceId,
+      identityKey: device.identityKey,
+      signingKey: device.signingKey,
+      rootSignature: device.rootSignature,
+      owner: eclipseId,
+      key
+    });
+    await api.handover(device.deviceId, { password, kind, body });
+  };
+
+  const acceptHandover = async (token) => {
+    const { userId, eclipseId } = parseToken(token);
+    const api = apiFor(token);
+    const list = await api.list();
+    const current = list.devices.find((d) => d.isCurrent);
+    const sender = list.devices.find((d) => d.deviceId === current?.handover?.fromDeviceId);
+    if (!sender) throw new DeviceError('handover_expired', 'That request has expired. Start it again on your primary device.');
+    const trust = await crypto.getTrust(userId, eclipseId);
+    if (trust && trust.rootKey !== list.rootKey) {
+      throw new DeviceError('root_key_changed', 'The security keys on your account changed unexpectedly.');
+    }
+    await crypto.acceptRoot(
+      userId,
+      {
+        senderDeviceId: sender.deviceId,
+        senderEclipseId: eclipseId,
+        expectedIdentityKey: sender.identityKey,
+        kind: current.handover.kind,
+        body: current.handover.body
+      },
+      list.rootKey
+    );
+    await promoteDevice(token, current.deviceId);
+    await refillKeys(api, userId);
+  };
+
+  const replaceKeys = async (token, { mode, password, recoveryCode, removeDeviceIds = [] }) => {
+    const { userId, eclipseId } = parseToken(token);
+    const api = apiFor(token);
+    const local = await crypto.getLocal(userId);
+    const { rootKey } = await crypto.createRoot(userId, 'nextroot');
+    const rootSignature = await crypto.signWithRoot(
+      userId,
+      devicePayload(userId, local.deviceId, local.identityKey, local.signingKey),
+      'nextroot'
+    );
+    const backup = await crypto.makeBackup(userId, recoveryCode, 'nextroot');
+    const { rootKeyVersion } = await api.replaceKeys({ mode, password, rootKey, rootSignature, backup, removeDeviceIds });
+    await crypto.adoptRoot(userId, rootKey);
+    if (eclipseId) {
+      await crypto.pinTrust(userId, eclipseId, { rootKey, rootKeyVersion, peerUserId: userId, verified: true });
+    }
+    await refillKeys(api, userId);
+  };
+
+  const needsApproval = async (token) => {
+    const list = await apiFor(token).list();
+    return list.devices.some((d) => d.isCurrent && d.status === 'pending');
   };
 
   const removeDevice = (token, deviceId) => apiFor(token).revoke(deviceId);
@@ -307,6 +403,10 @@ export const createDeviceManager = ({
     approveDevice,
     promoteDevice,
     removeDevice,
+    replaceKeys,
+    needsApproval,
+    handoverPrimary,
+    acceptHandover,
     handleRemoved,
     newRecoveryCode,
     saveRecoveryCode,

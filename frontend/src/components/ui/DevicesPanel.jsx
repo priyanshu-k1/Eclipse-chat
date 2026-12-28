@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, CircleAlert, Copy, KeyRound, Laptop, ShieldCheck, Smartphone } from "lucide-react";
 import { deviceManager, onDeviceEvent } from "../../crypto/index.js";
+import ResetKeysForm from "./ResetKeysForm";
 
 const POLL_MS = 5000;
 
@@ -20,6 +21,8 @@ const DevicesPanel = ({ isOpen }) => {
   const [busyId, setBusyId] = useState(null);
   const [confirmId, setConfirmId] = useState(null);
   const [recovery, setRecovery] = useState(null);
+  const [handover, setHandover] = useState(null);
+  const [replacing, setReplacing] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -70,6 +73,18 @@ const DevicesPanel = ({ isOpen }) => {
       setBusyId(null);
     }
   };
+
+  const incoming = data?.devices.find((d) => d.isCurrent && d.handover);
+
+  const sendHandover = (device) =>
+    act(
+      device.deviceId,
+      async () => {
+        await deviceManager.handoverPrimary(token(), device, handover.password);
+        setHandover(null);
+      },
+      `Now open Devices on ${device.name || "that device"} and accept within 10 minutes.`
+    );
 
   const startRecovery = () => {
     setNotice("");
@@ -127,6 +142,22 @@ const DevicesPanel = ({ isOpen }) => {
         [0, 1].map((i) => <div key={i} className="skeleton h-16" />)
       ) : (
         <>
+          {incoming && (
+            <section aria-label="Primary device request" className="rounded-xl border border-line bg-surface p-4">
+              <p className="text-caption text-fg-muted">
+                Your primary device wants to make this device primary. Accept only if you started this.
+              </p>
+              <button
+                type="button"
+                className="mt-3 w-full rounded-2xl bg-accent py-2"
+                disabled={busyId === incoming.deviceId}
+                onClick={() => act(incoming.deviceId, () => deviceManager.acceptHandover(token()), "This is now your primary device.")}
+              >
+                Accept
+              </button>
+            </section>
+          )}
+
           {pending.length > 0 && (
             <section aria-label="Devices waiting for approval" className="space-y-3">
               <h3 className="settings-title px-2 text-caption! font-medium! text-fg-muted">Waiting for approval</h3>
@@ -182,7 +213,7 @@ const DevicesPanel = ({ isOpen }) => {
                   const Icon = iconFor(device.name);
                   const removable = !device.isCurrent && !device.isPrimary;
                   return (
-                    <li key={device.deviceId} className="settings-row">
+                    <li key={device.deviceId} className="settings-row flex-wrap">
                       <Icon size={20} strokeWidth={1.5} className="shrink-0 text-fg-muted" aria-hidden="true" />
                       <div className="min-w-0 flex-1">
                         <p className="settings-row-title truncate">{device.name || "Unknown device"}</p>
@@ -191,15 +222,24 @@ const DevicesPanel = ({ isOpen }) => {
                             "Linked"}
                         </p>
                       </div>
+                      {canSaveCode && !device.isCurrent && !device.isPrimary && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => setHandover({ id: device.deviceId, password: "" })}
+                        >
+                          Make primary
+                        </button>
+                      )}
                       {removable &&
                         (confirmId === device.deviceId ? (
                           <span className="flex gap-1">
-                            <button type="button" className="text-white hover:text-success mx-3.5" onClick={() => setConfirmId(null)}>
+                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmId(null)}>
                               Cancel
                             </button>
                             <button
                               type="button"
-                              className="text-danger"
+                              className="btn btn-ghost btn-sm"
                               disabled={busyId === device.deviceId}
                               onClick={() => act(device.deviceId, () => deviceManager.removeDevice(token(), device.deviceId), "Device removed.")}
                             >
@@ -207,10 +247,36 @@ const DevicesPanel = ({ isOpen }) => {
                             </button>
                           </span>
                         ) : (
-                          <button type="button" className="text-danger  hover:text-danger/30" onClick={() => setConfirmId(device.deviceId)}>
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmId(device.deviceId)}>
                             Remove
                           </button>
                         ))}
+                      {canSaveCode && handover?.id === device.deviceId && (
+                        <div className="mt-2 w-full">
+                          <input
+                            type="password"
+                            autoComplete="current-password"
+                            aria-label="Account password"
+                            placeholder="Account password"
+                            className="input input-sm w-full"
+                            value={handover.password}
+                            onChange={(e) => setHandover({ id: device.deviceId, password: e.target.value })}
+                          />
+                          <div className="mt-2 flex gap-2">
+                            <button type="button" className="btn btn-ghost btn-sm flex-1" onClick={() => setHandover(null)}>
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm flex-1 border-0 bg-accent"
+                              disabled={!handover.password || busyId === device.deviceId}
+                              onClick={() => sendHandover(device)}
+                            >
+                              Continue
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </li>
                   );
                 })}
@@ -218,7 +284,7 @@ const DevicesPanel = ({ isOpen }) => {
             )}
           </section>
 
-          {promotable && (
+          {promotable && !incoming && (
             <section aria-label="Primary device" className="rounded-xl border border-line bg-surface p-4">
               <p className="text-caption text-fg-muted">
                 Make this your primary device. It will manage your recovery code, and your current primary becomes a
@@ -305,6 +371,28 @@ const DevicesPanel = ({ isOpen }) => {
               </div>
             )}
           </section>
+
+          {canSaveCode && (
+            <section aria-label="Security keys" className="rounded-xl border border-line bg-surface p-4">
+              <p className="text-caption text-fg-muted">Lost a device, or had one stolen? Replace your security keys.</p>
+              {replacing ? (
+                <ResetKeysForm
+                  mode="rotate"
+                  devices={linked.filter((d) => !d.isCurrent)}
+                  onCancel={() => setReplacing(false)}
+                  onDone={() => {
+                    setReplacing(false);
+                    setNotice("Security keys replaced. Approve your other devices when they appear here.");
+                    load();
+                  }}
+                />
+              ) : (
+                <button type="button" className="btn btn-sm mt-3 w-full" onClick={() => setReplacing(true)}>
+                  Replace keys
+                </button>
+              )}
+            </section>
+          )}
 
           <p className="flex items-start gap-2 text-caption text-fg-subtle">
             <ShieldCheck size={14} strokeWidth={1.5} className="mt-0.5 shrink-0" aria-hidden="true" />

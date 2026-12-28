@@ -9,6 +9,7 @@ const { getSocketIO } = require('../socket/socketHandler');
 const { isKey, isSig, verifyEd25519, devicePayload, bindPayload, promotePayload, allow } = require('../utils/e2eeCrypto');
 const { revokeDevices } = require('../utils/e2eeSessions');
 const { notifyContacts } = require('../utils/e2eeNotify');
+const bcrypt = require('bcrypt');
 
 const MAX_LIVE_DEVICES = 5;
 const MAX_PENDING_DEVICES = 3;
@@ -22,6 +23,8 @@ const fail = (res, status, type, message, error) =>
     type,
     ...(error && process.env.NODE_ENV === 'development' ? { error: error.message } : {})
   });
+
+const HANDOVER_MS = 10 * 60 * 1000;
 
 const emitDevicesChanged = (user, reason) => {
   const io = getSocketIO();
@@ -39,7 +42,16 @@ const publicDevice = (d, currentDeviceId) => ({
   createdAt: d.createdAt,
   approvedAt: d.approvedAt || null,
   lastSeenAt: d.lastSeenAt || null,
-  isCurrent: d.deviceId === currentDeviceId
+  isCurrent: d.deviceId === currentDeviceId,
+  ...(d.deviceId === currentDeviceId
+    ? {
+        dropRoot: Boolean(d.dropRoot),
+        handover:
+          d.handover && d.handover.expiresAt > new Date()
+            ? { fromDeviceId: d.handover.fromDeviceId, kind: d.handover.kind, body: d.handover.body }
+            : null
+      }
+    : {})
 });
 
 const bindToken = (req, deviceId) =>
@@ -54,11 +66,11 @@ const registerDevice = async (req, res) => {
       return fail(res, 400, 'validation_error', 'Valid identityKey and signingKey are required');
     }
 
-    const live = await Device.find({ userId: req.user._id, status: { $in: ['pending', 'active'] } }).select('status');
+    const live = await Device.find({ userId: req.user._id, status: { $in: ['pending', 'active'] } }).select('status reapproval');
     if (live.length >= MAX_LIVE_DEVICES) {
       return fail(res, 409, 'device_limit', `You can link at most ${MAX_LIVE_DEVICES} devices`);
     }
-    if (live.filter((d) => d.status === 'pending').length >= MAX_PENDING_DEVICES) {
+    if (live.filter((d) => d.status === 'pending' && !d.reapproval).length >= MAX_PENDING_DEVICES) {
       return fail(res, 429, 'too_many_pending', 'Too many devices are waiting for approval');
     }
 
@@ -135,7 +147,9 @@ const listDevices = async (req, res) => {
       type: 'success',
       rootKey: req.user.rootKey || null,
       rootKeyVersion: req.user.rootKeyVersion || 0,
-      devices: devices.map((d) => publicDevice(d, req.deviceId))
+      devices: devices
+        .filter((d) => d.deviceId === req.deviceId || !d.reapproval || d.reapproveUntil > new Date())
+        .map((d) => publicDevice(d, req.deviceId))
     });
   } catch (error) {
     fail(res, 500, 'error', 'Failed to list devices', error);
@@ -148,7 +162,9 @@ const approveDevice = async (req, res) => {
     if (!isSig(rootSignature)) return fail(res, 400, 'validation_error', 'rootSignature is required');
 
     const device = await Device.findOne({ userId: req.user._id, deviceId: req.params.deviceId, status: 'pending' });
-    if (!device) return fail(res, 404, 'device_not_found', 'No pending device found. It may have expired.');
+    if (!device || (device.reapproval && !(device.reapproveUntil > new Date()))) {
+      return fail(res, 404, 'device_not_found', 'No pending device found. It may have expired.');
+    }
 
     const payload = devicePayload(req.user._id, device.deviceId, device.identityKey, device.signingKey);
     const account = await User.findById(req.user._id).select('rootKey');
@@ -171,8 +187,8 @@ const approveDevice = async (req, res) => {
     const activated = await Device.findOneAndUpdate(
       { _id: device._id, status: 'pending' },
       {
-        $set: { status: 'active', rootSignature, approvedAt: new Date(), isPrimary: makePrimary },
-        $unset: { expiresAt: '' }
+        $set: { status: 'active', rootSignature, approvedAt: new Date(), isPrimary: makePrimary, reapproval: false },
+        $unset: { expiresAt: '', reapproveUntil: '' }
       },
       { new: true }
     );
@@ -206,14 +222,165 @@ const promoteDevice = async (req, res) => {
       return fail(res, 400, 'invalid_signature', 'Signature does not match the account root key');
     }
 
-    await Device.updateOne({ _id: req.device._id, status: 'active' }, { $set: { isPrimary: true } });
-    await Device.updateMany({ userId: req.user._id, deviceId: { $ne: deviceId } }, { $set: { isPrimary: false } });
+    if (req.device.dropRoot) return fail(res, 403, 'handed_over', 'This device handed over the primary role');
+
+    await Device.updateMany(
+      { userId: req.user._id, deviceId: { $ne: deviceId }, isPrimary: true },
+      { $set: { isPrimary: false, dropRoot: true } }
+    );
+    await Device.updateOne(
+      { _id: req.device._id, status: 'active' },
+      { $set: { isPrimary: true, dropRoot: false }, $unset: { handover: '' } }
+    );
 
     emitDevicesChanged(req.user, 'promoted');
     res.json({ type: 'success', deviceId, isPrimary: true });
   } catch (error) {
     console.error('Error promoting device:', error);
     fail(res, 500, 'error', 'Failed to make this device primary', error);
+  }
+};
+
+const startHandover = async (req, res) => {
+  try {
+    if (!allow(`handover:${req.user.id}`, 5, 10 * 60 * 1000)) {
+      return fail(res, 429, 'rate_limited', 'Too many attempts. Try again later.');
+    }
+    if (!req.device.isPrimary) return fail(res, 403, 'primary_required', 'Only the primary device can hand over');
+
+    const { password, kind, body } = req.body || {};
+    if (typeof password !== 'string' || !password) return fail(res, 400, 'validation_error', 'Password is required');
+    if (![0, 1].includes(kind) || typeof body !== 'string' || !body || body.length > 4096) {
+      return fail(res, 400, 'validation_error', 'A valid envelope is required');
+    }
+
+    const account = await User.findById(req.user._id).select('password');
+    if (!account || !(await bcrypt.compare(password, account.password))) {
+      return fail(res, 403, 'wrong_password', 'That password is incorrect');
+    }
+
+    const result = await Device.updateOne(
+      { userId: req.user._id, deviceId: req.params.deviceId, status: 'active', isPrimary: false },
+      {
+        $set: {
+          handover: { fromDeviceId: req.device.deviceId, kind, body, expiresAt: new Date(Date.now() + HANDOVER_MS) }
+        }
+      }
+    );
+    if (!result.matchedCount) return fail(res, 404, 'not_found', 'That device cannot be made primary');
+
+    emitDevicesChanged(req.user, 'handover');
+    res.json({ type: 'success' });
+  } catch (error) {
+    console.error('Error starting handover:', error);
+    fail(res, 500, 'error', 'Failed to start the handover', error);
+  }
+};
+
+const confirmRootDropped = async (req, res) => {
+  try {
+    await Device.updateOne({ _id: req.device._id }, { $set: { dropRoot: false } });
+    res.json({ type: 'success' });
+  } catch (error) {
+    fail(res, 500, 'error', 'Failed to update this device', error);
+  }
+};
+
+const rerequestApproval = async (req, res) => {
+  try {
+    const until = new Date(Date.now() + PENDING_TTL_MS);
+    const result = await Device.updateOne(
+      {
+        userId: req.user._id,
+        deviceId: req.deviceId,
+        status: 'pending',
+        reapproval: true,
+        $or: [{ reapproveUntil: null }, { reapproveUntil: { $lte: new Date() } }]
+      },
+      { $set: { reapproveUntil: until } }
+    );
+    if (result.modifiedCount) emitDevicesChanged(req.user, 'reapproval_requested');
+    res.json({ type: 'success' });
+  } catch (error) {
+    fail(res, 500, 'error', 'Failed to request approval', error);
+  }
+};
+
+const replaceKeys = async (req, res) => {
+  try {
+    if (!allow(`rotate:${req.user.id}`, 5, 10 * 60 * 1000)) {
+      return fail(res, 429, 'rate_limited', 'Too many attempts. Try again later.');
+    }
+    const { mode, password, rootKey, rootSignature, backup, removeDeviceIds = [] } = req.body || {};
+    if (!['rotate', 'reset'].includes(mode) || typeof password !== 'string' || !password) {
+      return fail(res, 400, 'validation_error', 'mode and password are required');
+    }
+    if (!isKey(rootKey) || !isSig(rootSignature) || !Array.isArray(removeDeviceIds)) {
+      return fail(res, 400, 'validation_error', 'Valid rootKey and rootSignature are required');
+    }
+    if (typeof backup !== 'string' || !backup.length || backup.length > MAX_BACKUP_CHARS || !/^[A-Za-z0-9+/_=-]+$/.test(backup)) {
+      return fail(res, 400, 'validation_error', 'Invalid backup blob');
+    }
+
+    const account = await User.findById(req.user._id).select('password rootKey rootKeyVersion');
+    if (!account || !(await bcrypt.compare(password, account.password))) {
+      return fail(res, 403, 'wrong_password', 'That password is incorrect');
+    }
+
+    const device = req.deviceId
+      ? await Device.findOne({ userId: req.user._id, deviceId: req.deviceId, status: { $in: ['pending', 'active'] } })
+      : null;
+    if (!device) return fail(res, 403, 'device_required', 'This session has no device');
+    if (mode === 'rotate' && !(device.status === 'active' && device.isPrimary)) {
+      return fail(res, 403, 'primary_required', 'Only the primary device can replace the security keys');
+    }
+    if (mode === 'reset' && device.status !== 'pending') {
+      return fail(res, 403, 'reset_not_allowed', 'Reset is only for a device that cannot be approved');
+    }
+    const payload = devicePayload(req.user._id, device.deviceId, device.identityKey, device.signingKey);
+    if (!account.rootKey || rootKey === account.rootKey || !verifyEd25519(rootKey, payload, rootSignature)) {
+      return fail(res, 400, 'invalid_signature', 'Signature does not match the new keys');
+    }
+
+    const others = await Device.find({
+      userId: req.user._id,
+      deviceId: { $ne: device.deviceId },
+      status: { $in: ['pending', 'active'] }
+    }).select('deviceId');
+    const removeIds = others
+      .map((d) => d.deviceId)
+      .filter((id) => mode === 'reset' || removeDeviceIds.includes(id));
+
+    const version = (account.rootKeyVersion || 0) + 1;
+    const changed = await User.updateOne(
+      { _id: req.user._id, rootKey: account.rootKey },
+      { $set: { rootKey, rootKeyVersion: version } }
+    );
+    if (changed.modifiedCount !== 1) return fail(res, 409, 'root_key_changed', 'The keys changed. Try again.');
+
+    await KeyBackup.findOneAndUpdate({ userId: req.user._id }, { $set: { blob: backup, version: 1 } }, { upsert: true });
+    await Device.updateOne(
+      { _id: device._id },
+      {
+        $set: { status: 'active', isPrimary: true, rootSignature, approvedAt: new Date(), reapproval: false, dropRoot: false },
+        $unset: { expiresAt: '', reapproveUntil: '', handover: '' }
+      }
+    );
+    await Device.updateMany(
+      { userId: req.user._id, deviceId: { $nin: [device.deviceId, ...removeIds] }, status: 'active' },
+      {
+        $set: { status: 'pending', isPrimary: false, reapproval: true, dropRoot: false },
+        $unset: { rootSignature: '', approvedAt: '', handover: '', reapproveUntil: '' }
+      }
+    );
+    await revokeDevices(req.user, removeIds);
+
+    emitDevicesChanged(req.user, 'rotated');
+    await notifyContacts(req.user);
+    res.json({ type: 'success', rootKeyVersion: version });
+  } catch (error) {
+    console.error('Error replacing keys:', error);
+    fail(res, 500, 'error', 'Failed to replace the security keys', error);
   }
 };
 
@@ -429,6 +596,10 @@ const getBackup = async (req, res) => {
 };
 
 module.exports = {
+  rerequestApproval,
+  replaceKeys,
+  startHandover,
+  confirmRootDropped,
   registerDevice,
   bindDevice,
   listDevices,

@@ -4,6 +4,8 @@ import { motion, useReducedMotion } from "motion/react";
 import { Check, CircleAlert, Copy, Download } from "lucide-react";
 import { DeviceContext, DeviceError, deviceManager, onDeviceEvent } from "../../crypto/index.js";
 
+import ResetKeysForm from "../ui/ResetKeysForm";
+
 const API_URL = `${import.meta.env.VITE_API_URL || "http://localhost:5001"}/api`;
 
 const buttonBase =
@@ -195,7 +197,7 @@ const RecoveryCodeStep = ({ ctx, token, onDone, onLogout }) => {
   );
 };
 
-const AwaitingStep = ({ ctx, token, onReady, onRestart, onRecover, onLogout }) => {
+const AwaitingStep = ({ ctx, token, onReady, onRestart, onRecover, onReset, onLogout }) => {
   useEffect(() => {
     let stopped = false;
     let timer;
@@ -250,6 +252,9 @@ const AwaitingStep = ({ ctx, token, onReady, onRestart, onRecover, onLogout }) =
       <div className="mt-6 flex flex-col gap-2">
         <button type="button" onClick={onRecover} className={`${secondaryButton} w-full`}>
           Use recovery code
+        </button>
+        <button type="button" onClick={onReset} className={`${ghostButton} w-full`}>
+          Reset my encryption
         </button>
         <button type="button" onClick={onLogout} className={`${ghostButton} w-full`}>
           Log out
@@ -431,6 +436,14 @@ const DeviceGate = ({ children }) => {
     setAttempt((a) => a + 1);
   }, []);
 
+  useEffect(() => {
+    if (!token || view.name !== "ready") return undefined;
+    return onDeviceEvent("devices", async () => {
+      const pending = await deviceManager.needsApproval(token).catch(() => false);
+      if (pending) retry();
+    });
+  }, [token, view.name, retry]);
+
   const show = useCallback((ctx) => {
     if (ctx.phase === "ready") setView({ name: "ready", ctx });
     else if (ctx.phase === "first_device") setView({ name: "first", ctx });
@@ -467,8 +480,15 @@ const DeviceGate = ({ children }) => {
           onReady={show}
           onRestart={retry}
           onRecover={() => setView({ name: "recover", ctx: view.ctx })}
+          onReset={() => setView({ name: "reset", ctx: view.ctx })}
           onLogout={logout}
         />
+      );
+    case "reset":
+      return (
+        <Shell title="Reset your encryption">
+          <ResetKeysForm mode="reset" onDone={retry} onCancel={() => setView({ name: "awaiting", ctx: view.ctx })} />
+        </Shell>
       );
     case "recover":
       return (

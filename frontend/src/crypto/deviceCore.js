@@ -295,23 +295,69 @@ export const createDeviceCore = ({ vz, store, locks = null }) => {
     signBind: (userId, token) =>
       serial(userId, () => withAccount(userId, 'device', (a) => a.sign(bindPayload(token)), { save: false })),
 
-    createRoot: (userId) =>
+    adoptRoot: (userId, rootKey) =>
+      serial(userId, async () => {
+        const next = await store.get(k(userId, 'nextroot'));
+        if (!next || next.publicKey !== rootKey) return false;
+        await store.put(k(userId, 'root'), next);
+        await store.del(k(userId, 'nextroot'));
+        return true;
+      }),
+
+    setAwaiting: (userId, rootKey) => serial(userId, () => store.put(k(userId, 'awaiting'), { rootKey })),
+
+    takeAwaiting: (userId, rootKey) =>
+      serial(userId, async () => {
+        const saved = await store.get(k(userId, 'awaiting'));
+        if (!saved || saved.rootKey !== rootKey) return false;
+        await store.del(k(userId, 'awaiting'));
+        return true;
+      }),
+
+    createRoot: (userId, name = 'root') =>
       serial(userId, async () => {
         const { record, ik } = fresh((keys) => ({ publicKey: keys.ed25519 }));
-        await store.put(k(userId, 'root'), record);
+        await store.put(k(userId, name), record);
         return { rootKey: ik.ed25519 };
       }),
 
-    signWithRoot: (userId, message) =>
-      serial(userId, () => withAccount(userId, 'root', (a) => a.sign(message), { save: false })),
+    signWithRoot: (userId, message, name = 'root') =>
+      serial(userId, () => withAccount(userId, name, (a) => a.sign(message), { save: false })),
+
+    sealRoot: (userId, target) =>
+      serial(userId, async () => {
+        const root = await store.get(k(userId, 'root'));
+        if (!root) throw new Error('root_missing');
+        const { accepted } = await checkDevices(userId, root.publicKey, [target]);
+        if (!accepted.length) throw new Error('unverified_device');
+        return encryptWithSession(
+          userId,
+          target,
+          JSON.stringify({ type: 'root_handover', pickle: root.pickle, publicKey: root.publicKey })
+        );
+      }),
+
+    acceptRoot: (userId, envelope, rootKey) =>
+      serial(userId, async () => {
+        const { plaintext } = await decryptEnvelope(userId, envelope);
+        const parsed = JSON.parse(plaintext);
+        if (parsed.type !== 'root_handover' || parsed.publicKey !== rootKey) throw new Error('root_mismatch');
+        const account = Account.fromPickle(parsed.pickle);
+        try {
+          if (JSON.parse(account.identityKeys()).ed25519 !== rootKey) throw new Error('root_mismatch');
+        } finally {
+          account.free();
+        }
+        await store.put(k(userId, 'root'), { pickle: parsed.pickle, publicKey: rootKey });
+      }),
 
     dropRoot: (userId) => serial(userId, () => store.del(k(userId, 'root'))),
 
-    makeBackup: (userId, recoveryCode) =>
+    makeBackup: (userId, recoveryCode, name = 'root') =>
       serial(userId, async () => {
         const codeBytes = parseRecoveryCode(recoveryCode);
         if (!codeBytes) throw new Error('bad_code_format');
-        const root = await store.get(k(userId, 'root'));
+        const root = await store.get(k(userId, name));
         if (!root) throw new Error('root_missing');
         return encryptBackup(codeBytes, JSON.stringify({ v: 1, pickle: root.pickle, publicKey: root.publicKey }));
       }),
